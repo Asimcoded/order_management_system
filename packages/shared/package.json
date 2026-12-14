@@ -1,0 +1,31 @@
+{
+  "name": "@brewops/shared",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Types, validation schemas and pure business logic shared by the API, POS, dashboard and website.",
+  "main": "./dist/index.js",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@brewops/config": "workspace:*",
+    "tsup": "^8.5.1",
+    "vitest": "^3.2.7"
+  }
+}

@@ -1,0 +1,22 @@
+import path from 'node:path';
+import { loadEnvConfig } from '@next/env';
+import type { NextConfig } from 'next';
+
+const repoRoot = path.resolve(process.cwd(), '../..');
+// One .env at the repository root for every app (local development).
+loadEnvConfig(repoRoot);
+
+const nextConfig: NextConfig = {
+  reactStrictMode: true,
+  poweredByHeader: false,
+  // @brewops/ui ships TypeScript source
+  transpilePackages: ['@brewops/ui'],
+  turbopack: { root: repoRoot },
+  /** Same-origin API in development, mirroring Caddy in production (see dashboard/next.config.ts). */
+  async rewrites() {
+    const api = process.env.API_INTERNAL_URL ?? 'http://localhost:4000';
+    return [{ source: '/api/:path*', destination: `${api}/api/:path*` }];
+  },
+};
+
+export default nextConfig;

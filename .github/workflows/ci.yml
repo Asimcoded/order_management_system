@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_ENV: test
+  BASE_DOMAIN: localhost
+  CORS_ORIGINS: http://localhost:3000,http://localhost:3001
+  DATABASE_URL: postgresql://brewops_app:brewops_app@localhost:5432/brewops
+  MIGRATION_DATABASE_URL: postgresql://brewops:brewops@localhost:5432/brewops
+  TEST_DATABASE_URL: postgresql://brewops_app:brewops_app@localhost:5432/brewops_test
+  TEST_MIGRATION_DATABASE_URL: postgresql://brewops:brewops@localhost:5432/brewops_test
+  REDIS_URL: redis://localhost:6379
+  API_INTERNAL_URL: http://localhost:4000
+  SEED_PLATFORM_ADMIN_EMAIL: admin@brewops.local
+  SEED_PLATFORM_ADMIN_PASSWORD: ci-only-password
+  SEED_DEMO_CAFE: 'true'
+  SEED_DEMO_OWNER_EMAIL: owner@demo.local
+  SEED_DEMO_OWNER_PASSWORD: ci-only-password
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: brewops
+          POSTGRES_PASSWORD: brewops
+          POSTGRES_DB: brewops
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U brewops" --health-interval 5s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Create app database role and test database (same as docker/postgres/init)
+        env:
+          PGPASSWORD: brewops
+        run: |
+          psql -h localhost -U brewops -d brewops -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE brewops_app LOGIN PASSWORD 'brewops_app' NOSUPERUSER NOBYPASSRLS" \
+            -c "CREATE DATABASE brewops_test OWNER brewops"
+
+      - name: Format check
+        run: pnpm format:check
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Integration tests
+        run: pnpm test:integration
+
+      - name: Build
+        run: pnpm build
+
+      - name: Migrate and seed (for end-to-end tests)
+        run: pnpm db:deploy && pnpm db:seed
+
+      - name: Install Playwright browser
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: End-to-end smoke tests
+        run: pnpm test:e2e
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report
+          retention-days: 7

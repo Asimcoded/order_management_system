@@ -1,0 +1,49 @@
+# Local development infrastructure. Start with: pnpm infra:up
+# Postgres is on 5433 (not 5432) so it never clashes with a locally installed PostgreSQL.
+name: brewops
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: brewops
+      POSTGRES_PASSWORD: brewops
+      POSTGRES_DB: brewops
+      APP_DB_PASSWORD: brewops_app
+    ports:
+      - '5433:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U brewops -d brewops']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    command: ['redis-server', '--appendonly', 'yes']
+    ports:
+      - '6379:6379'
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Catches every email sent in development. Web UI: http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - '1025:1025'
+      - '8025:8025'
+
+  # Local S3-compatible storage for menu images is added in Phase 2 (task P2-03).
+  # (The minio/minio image is no longer published on Docker Hub.)
+
+volumes:
+  pgdata:
+  redisdata:
