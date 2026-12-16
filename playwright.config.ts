@@ -8,6 +8,13 @@ import { defineConfig, devices } from '@playwright/test';
  */
 const isCI = !!process.env.CI;
 
+// Local runs read the seed accounts from the root .env (CI sets them as job variables).
+try {
+  process.loadEnvFile('.env');
+} catch {
+  // no .env: rely on the environment
+}
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,

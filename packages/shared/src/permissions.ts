@@ -127,6 +127,7 @@ export const PERMISSIONS = {
   'settings.view': t('settings', 'View settings', 'See café and outlet settings'),
   'settings.update': t('settings', 'Edit settings', 'Change GST, hours, receipts and more'),
   'outlets.manage': t('settings', 'Manage outlets', 'Add and edit outlets'),
+  'devices.manage': t('settings', 'Manage POS devices', 'Register and remove POS tablets'),
 
   // Audit
   'audit.view': t('audit', 'View audit log', 'See who changed what'),
@@ -136,6 +137,11 @@ export const PERMISSIONS = {
   'platform.tenants.manage': p('platform', 'Manage cafés', 'Create, suspend and reactivate cafés'),
   'platform.plans.manage': p('platform', 'Manage plans', 'Edit plans and their features'),
   'platform.permissions.manage': p('platform', 'Manage permissions', 'Edit the permission catalog'),
+  'platform.users.manage': p(
+    'platform',
+    'Manage platform team',
+    'Add platform staff and their roles',
+  ),
   'platform.impersonate': p('platform', 'Support access', 'Time-limited, audited access to a café'),
   'platform.usage.view': p('platform', 'View usage', 'Platform-wide usage and health'),
 } as const satisfies Record<string, PermissionDef>;
@@ -244,6 +250,7 @@ export const CAFE_ROLE_TEMPLATES: readonly RoleTemplate[] = [
       'users.view',
       'roles.view',
       'settings.view',
+      'devices.manage',
       'audit.view',
     ],
   },

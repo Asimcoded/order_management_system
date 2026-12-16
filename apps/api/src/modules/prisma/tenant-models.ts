@@ -14,4 +14,7 @@ export const TENANT_MODELS: ReadonlySet<string> = new Set([
   'UserRole',
   'TaxClass',
   'AuditLog',
+  'AuthSession',
+  'PosDevice',
+  'UserToken',
 ]);

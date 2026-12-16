@@ -19,6 +19,7 @@ env:
   TEST_MIGRATION_DATABASE_URL: postgresql://brewops:brewops@localhost:5432/brewops_test
   REDIS_URL: redis://localhost:6379
   API_INTERNAL_URL: http://localhost:4000
+  JWT_ACCESS_SECRET: ci-only-access-token-secret-0123456789
   SEED_PLATFORM_ADMIN_EMAIL: admin@brewops.local
   SEED_PLATFORM_ADMIN_PASSWORD: ci-only-password
   SEED_DEMO_CAFE: 'true'

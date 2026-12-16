@@ -1,4 +1,5 @@
 import { Controller, Get, HttpStatus, Inject, Res } from '@nestjs/common';
+import { Public } from '../rbac/access.decorators';
 import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import Redis from 'ioredis';
@@ -28,6 +29,7 @@ export class HealthController {
   ) {}
 
   /** Used by uptime monitoring and the deploy smoke test (TC-DEP-01). */
+  @Public()
   @Get()
   async health(@Res({ passthrough: true }) res: Response) {
     const [db, redis] = await Promise.all([

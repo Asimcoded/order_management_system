@@ -1,5 +1,7 @@
 import { Controller, Get, NotFoundException } from '@nestjs/common';
+import type { HostContextDto } from '@brewops/shared';
 import { ApiHeader, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { Public } from '../rbac/access.decorators';
 import { requestContext } from '../../common/context/request-context';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -9,12 +11,26 @@ import { PrismaService } from '../prisma/prisma.service';
   required: false,
   description: 'Development only: café slug when calling the API on localhost',
 })
-@Controller('tenant')
+@Controller()
 export class TenancyController {
   constructor(private readonly prisma: PrismaService) {}
 
+  /** Public: what this address is — a café, the platform admin or the root site (for the dashboard). */
+  @Public()
+  @Get('context')
+  async context(): Promise<HostContextDto> {
+    const ctx = requestContext.require();
+    if (!ctx.tenantId) return { hostKind: ctx.hostKind, tenant: null };
+    const tenant = await this.prisma.db.tenant.findUniqueOrThrow({
+      where: { id: ctx.tenantId },
+      select: { slug: true, name: true, logoUrl: true },
+    });
+    return { hostKind: 'tenant', tenant };
+  }
+
   /** Public: the café served on this hostname (used by the website and dashboard to brand themselves). */
-  @Get()
+  @Public()
+  @Get('tenant')
   @ApiOkResponse({ description: 'Public information about the current café' })
   async current() {
     const ctx = requestContext.get();

@@ -48,9 +48,11 @@ pnpm dev
 | API                       | <http://localhost:4000/api/v1/health>      |
 | API docs (Swagger)        | <http://localhost:4000/api/docs>           |
 | Demo café dashboard       | <http://demo.localhost:3001>               |
+| Platform admin            | <http://admin.localhost:3001>              |
+| Test emails (Mailpit)     | <http://localhost:8025>                    |
 | Demo café through the API | <http://demo.localhost:3001/api/v1/tenant> |
 
-Seeded local accounts are defined in `.env` (`SEED_*`): a platform super admin and the owner of the **Demo Café** (`demo`). Sign-in itself arrives in Phase 1.
+Seeded local accounts are defined in `.env` (`SEED_*`): a platform super admin (sign in at `admin.localhost:3001`) and the owner of the **Demo Café** (sign in at `demo.localhost:3001`). Invitation and password-reset emails land in Mailpit.
 
 ## Everyday commands
 
@@ -94,7 +96,17 @@ Rules when writing code:
 
 1. Add it to `PERMISSIONS` in `packages/shared/src/permissions.ts` (`module.action`, scope, label, description, plan feature).
 2. Add it to the role templates that should get it.
-3. Run `pnpm db:seed` (deploys do this automatically) to sync the catalog.
+3. Protect the route with `@RequirePermissions('module.action')`.
+4. The API syncs the catalog into the database when it starts (and `pnpm db:seed` does too); the café Owner gets new permissions automatically.
+
+## Signing in and permissions
+
+- **Two levels.** Café staff sign in on their café's address; platform staff on `admin.`. A token from one address never works on another.
+- **Password sign-in** gives a 15-minute access token (kept in memory by the dashboard) and a refresh token in an `httpOnly`, `Secure`, `SameSite=Strict` cookie. Refresh tokens change on every use; replaying an old one signs that session out everywhere.
+- **POS PIN sign-in** only works on a browser registered under _POS devices_, and that session stays in the device's outlet. 5 wrong PINs lock the PIN for 15 minutes (a manager can unlock).
+- **Permissions** = the user's roles for the current outlet (`X-Outlet-Id`) plus their all-outlet roles, limited to the café's plan. They're cached in Redis; any role, plan or catalog change takes effect on the next request.
+- **Every route declares who may call it** (`@Public`, `@Authenticated`, `@RequirePermissions`, `@Access`); a unit test fails if one doesn't.
+- People can only hand out permissions they hold themselves, and every café keeps at least one active Owner.
 
 ## Conventions
 

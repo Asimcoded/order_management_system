@@ -1,12 +1,21 @@
 import { Module } from '@nestjs/common';
-import { APP_FILTER } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { LoggerModule } from 'nestjs-pino';
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { ConfigModule } from './config/config.module';
 import { ENV, type Env } from './config/env';
+import { AuditModule } from './modules/audit/audit.module';
+import { AuthModule } from './modules/auth/auth.module';
+import { AuthGuard } from './modules/auth/auth.guard';
+import { CoreModule } from './modules/core.module';
 import { HealthModule } from './modules/health/health.module';
+import { MailModule } from './modules/mail/mail.service';
+import { OutletsModule } from './modules/outlets/outlets.module';
+import { PlatformModule } from './modules/platform/platform.module';
+import { RbacModule } from './modules/rbac/rbac.module';
+import { UsersModule } from './modules/users/users.module';
 import { PrismaModule } from './modules/prisma/prisma.module';
 import { RedisModule } from './modules/redis/redis.module';
 import { TenancyModule } from './modules/tenancy/tenancy.module';
@@ -45,9 +54,21 @@ import { TenancyModule } from './modules/tenancy/tenancy.module';
     }),
     PrismaModule,
     RedisModule,
+    MailModule,
+    CoreModule,
     TenancyModule,
     HealthModule,
+    AuthModule,
+    RbacModule,
+    UsersModule,
+    OutletsModule,
+    AuditModule,
+    PlatformModule,
   ],
-  providers: [{ provide: APP_FILTER, useClass: AllExceptionsFilter }],
+  providers: [
+    { provide: APP_FILTER, useClass: AllExceptionsFilter },
+    // Every route is authenticated and authorised unless marked @Public() (TASKS P1-08)
+    { provide: APP_GUARD, useClass: AuthGuard },
+  ],
 })
 export class AppModule {}

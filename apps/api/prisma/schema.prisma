@@ -39,6 +39,18 @@ enum UserStatus {
   DEACTIVATED
 }
 
+enum SessionKind {
+  /// Email + password (dashboard, back office)
+  PASSWORD
+  /// 4–6 digit PIN on a registered POS device, locked to that device's outlet
+  PIN
+}
+
+enum UserTokenPurpose {
+  PASSWORD_RESET
+  INVITE
+}
+
 // ---------------------------------------------------------------------------
 // Platform-level (not tenant-scoped)
 // ---------------------------------------------------------------------------
@@ -105,12 +117,13 @@ model Tenant {
   createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  plan       Plan       @relation(fields: [planId], references: [id])
+  plan       Plan        @relation(fields: [planId], references: [id])
   outlets    Outlet[]
   users      User[]
   roles      Role[]
   userRoles  UserRole[]
   taxClasses TaxClass[]
+  posDevices PosDevice[]
 
   @@map("tenants")
 }
@@ -146,8 +159,9 @@ model Outlet {
   createdAt            DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant    Tenant     @relation(fields: [tenantId], references: [id])
-  userRoles UserRole[]
+  tenant     Tenant      @relation(fields: [tenantId], references: [id])
+  userRoles  UserRole[]
+  posDevices PosDevice[]
 
   @@unique([tenantId, slug])
   @@unique([tenantId, invoicePrefix])
@@ -156,21 +170,26 @@ model Outlet {
 }
 
 model User {
-  id           String     @id @default(uuid(7)) @db.Uuid
+  id                String     @id @default(uuid(7)) @db.Uuid
   /// NULL = platform user (you and your team)
-  tenantId     String?    @map("tenant_id") @db.Uuid
-  name         String
-  email        String?
-  phone        String?
-  passwordHash String?    @map("password_hash")
-  pinHash      String?    @map("pin_hash")
-  status       UserStatus @default(ACTIVE)
-  lastLoginAt  DateTime?  @map("last_login_at") @db.Timestamptz(3)
-  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  tenantId          String?    @map("tenant_id") @db.Uuid
+  name              String
+  email             String?
+  phone             String?
+  passwordHash      String?    @map("password_hash")
+  pinHash           String?    @map("pin_hash")
+  /// Wrong PINs in a row; the PIN locks for 15 minutes at 5 (TC-AUTH-09)
+  failedPinAttempts Int        @default(0) @map("failed_pin_attempts")
+  pinLockedUntil    DateTime?  @map("pin_locked_until") @db.Timestamptz(3)
+  status            UserStatus @default(ACTIVE)
+  lastLoginAt       DateTime?  @map("last_login_at") @db.Timestamptz(3)
+  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant Tenant?    @relation(fields: [tenantId], references: [id])
-  roles  UserRole[]
+  tenant   Tenant?       @relation(fields: [tenantId], references: [id])
+  roles    UserRole[]
+  sessions AuthSession[]
+  tokens   UserToken[]
 
   // Uniqueness for platform users (tenant_id IS NULL) is enforced by partial indexes in the RLS migration.
   @@unique([tenantId, email])
@@ -180,17 +199,17 @@ model User {
 }
 
 model Role {
-  id          String           @id @default(uuid(7)) @db.Uuid
+  id          String   @id @default(uuid(7)) @db.Uuid
   /// NULL = platform role
-  tenantId    String?          @map("tenant_id") @db.Uuid
+  tenantId    String?  @map("tenant_id") @db.Uuid
   /// Template code (owner, manager, ...) when created from a template
   code        String?
   name        String
   description String?
   /// System roles (Owner, Platform Super Admin) cannot be deleted, renamed or stripped
-  isSystem    Boolean          @default(false) @map("is_system")
-  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  isSystem    Boolean  @default(false) @map("is_system")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   tenant      Tenant?          @relation(fields: [tenantId], references: [id])
   permissions RolePermission[]
@@ -269,4 +288,73 @@ model AuditLog {
   @@index([tenantId, createdAt])
   @@index([entity, entityId])
   @@map("audit_logs")
+}
+
+// ---------------------------------------------------------------------------
+// Authentication (Phase 1) — tenant-scoped; platform rows have tenant_id NULL
+// ---------------------------------------------------------------------------
+
+/// One signed-in browser/device. The refresh token rotates on every use:
+///   token = {sessionId}.{generation}.{secret}; only the current generation's hash is stored.
+/// Presenting an older generation means the token was stolen and replayed → the session is revoked.
+model AuthSession {
+  id            String      @id @default(uuid(7)) @db.Uuid
+  tenantId      String?     @map("tenant_id") @db.Uuid
+  userId        String      @map("user_id") @db.Uuid
+  kind          SessionKind
+  /// PIN sessions only work in the outlet of the device they started on
+  outletId      String?     @map("outlet_id") @db.Uuid
+  deviceId      String?     @map("device_id") @db.Uuid
+  generation    Int         @default(0)
+  tokenHash     String      @map("token_hash")
+  expiresAt     DateTime    @map("expires_at") @db.Timestamptz(3)
+  lastUsedAt    DateTime    @default(now()) @map("last_used_at") @db.Timestamptz(3)
+  revokedAt     DateTime?   @map("revoked_at") @db.Timestamptz(3)
+  /// logout | logout_all | reuse_detected | deactivated | password_changed | ...
+  revokedReason String?     @map("revoked_reason")
+  ip            String?
+  userAgent     String?     @map("user_agent")
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([tenantId])
+  @@map("auth_sessions")
+}
+
+/// A browser registered as the POS of one outlet. Its secret lives in an httpOnly cookie on that device.
+model PosDevice {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  outletId    String    @map("outlet_id") @db.Uuid
+  name        String
+  tokenHash   String    @unique @map("token_hash")
+  createdById String?   @map("created_by_id") @db.Uuid
+  lastSeenAt  DateTime? @map("last_seen_at") @db.Timestamptz(3)
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  outlet Outlet @relation(fields: [outletId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("pos_devices")
+}
+
+/// Single-use, expiring links (password reset, staff invite). Only the SHA-256 of the token is stored.
+model UserToken {
+  id        String           @id @default(uuid(7)) @db.Uuid
+  tenantId  String?          @map("tenant_id") @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  purpose   UserTokenPurpose
+  tokenHash String           @unique @map("token_hash")
+  expiresAt DateTime         @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime?        @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("user_tokens")
 }

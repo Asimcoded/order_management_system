@@ -4,6 +4,7 @@ const valid = {
   BASE_DOMAIN: 'yourapp.com',
   DATABASE_URL: 'postgresql://app:pw@localhost:5433/brewops',
   REDIS_URL: 'redis://localhost:6379',
+  JWT_ACCESS_SECRET: 'x'.repeat(32),
 };
 
 describe('loadEnv (TC-DEP-11)', () => {
@@ -25,6 +26,12 @@ describe('loadEnv (TC-DEP-11)', () => {
     const { DATABASE_URL: _omit, ...missing } = valid;
     expect(() => loadEnv(missing)).toThrow(InvalidEnvironmentError);
     expect(() => loadEnv(missing)).toThrow(/DATABASE_URL/);
+  });
+
+  it('rejects a short JWT secret and defaults to secure cookies', () => {
+    expect(() => loadEnv({ ...valid, JWT_ACCESS_SECRET: 'short' })).toThrow(/JWT_ACCESS_SECRET/);
+    expect(loadEnv(valid).COOKIE_SECURE).toBe(true);
+    expect(loadEnv({ ...valid, COOKIE_SECURE: 'false' }).COOKIE_SECURE).toBe(false);
   });
 
   it('rejects a malformed database URL', () => {

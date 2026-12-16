@@ -32,7 +32,13 @@ export class TenantContextMiddleware implements NestMiddleware {
       resolution = { kind: 'tenant', slug: devTenant.toLowerCase() };
     }
 
-    const ctx: RequestContext = { requestId, hostKind: 'root', isPlatform: false };
+    const ctx: RequestContext = {
+      requestId,
+      hostKind: 'root',
+      isPlatform: false,
+      ip: req.ip,
+      userAgent: req.header('user-agent')?.slice(0, 300),
+    };
 
     if (resolution.kind === 'unknown') {
       throw new NotFoundException('Unknown café');

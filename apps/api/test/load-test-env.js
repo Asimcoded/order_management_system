@@ -16,3 +16,8 @@ process.env.BASE_DOMAIN = 'brewops.test';
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 process.env.MIGRATION_DATABASE_URL = process.env.TEST_MIGRATION_DATABASE_URL;
 process.env.SENTRY_DSN = '';
+process.env.JWT_ACCESS_SECRET = 'integration-test-access-token-secret-000';
+process.env.SMTP_URL = '';
+process.env.APP_URL_TEMPLATE = 'http://{sub}.brewops.test';
+// Separate Redis database so tests can flush it without touching development data
+process.env.REDIS_URL = process.env.REDIS_URL.replace(/\/\d*$/, '') + '/15';

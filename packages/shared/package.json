@@ -27,5 +27,8 @@
     "@brewops/config": "workspace:*",
     "tsup": "^8.5.1",
     "vitest": "^3.2.7"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
   }
 }

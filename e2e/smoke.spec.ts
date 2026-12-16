@@ -6,9 +6,13 @@ test.describe('smoke', () => {
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Run your café');
   });
 
-  test('dashboard reaches the API and shows the database and Redis as up', async ({ page }) => {
-    await page.goto('http://localhost:3001/');
-    await expect(page.getByRole('heading', { name: 'Staff sign-in' })).toBeVisible();
+  test('owner signs in and sees the database and Redis as up', async ({ page }) => {
+    await page.goto('http://demo.localhost:3001/');
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+    await page.getByLabel('Email').fill(process.env.SEED_DEMO_OWNER_EMAIL ?? 'owner@demo.local');
+    await page.getByLabel('Password').fill(process.env.SEED_DEMO_OWNER_PASSWORD ?? 'LocalDev#2026');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page).toHaveURL(/\/home$/);
     const status = page.getByRole('list');
     await expect(status.getByText('Database')).toBeVisible();
     await expect(status.locator('.bg-success')).toHaveCount(2);

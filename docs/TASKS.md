@@ -63,38 +63,45 @@
 
 ---
 
-## Phase 1 — Auth + two-level RBAC (2 weeks)
+## Phase 1 — Auth + two-level RBAC (2 weeks) — ✅ done 2026-12-16
 
-- [ ] **P1-01 Permission catalog in code** — `packages/shared/permissions.ts`: typed keys (`orders.cancel`), module, scope (`PLATFORM`/`TENANT`), default label/description; café role templates (Owner, Admin, Manager, Cashier, Barista/Kitchen, Store Keeper).
-- [ ] **P1-02 Catalog sync** — on deploy/boot: upsert system permissions, mark removed ones inactive (never delete), keep admin-edited labels.
+> Notes: permission-cache invalidation uses per-café and global **version counters in the Redis cache key**
+> instead of pub/sub (same effect: the next request on any API instance uses fresh permissions).
+> `@PlatformOnly()` is covered by `@RequirePermissions('platform.*')` / `@Access({ platform })`, which only
+> work on the admin host. Added permissions `devices.manage` (register POS tablets) and `platform.users.manage`
+> (platform team). Opening hours: one period per day in the UI (the API accepts up to three).
+> Refresh tokens are serialised across browser tabs with a Web Lock, because each one works only once.
+
+- [x] **P1-01 Permission catalog in code** — `packages/shared/permissions.ts`: typed keys (`orders.cancel`), module, scope (`PLATFORM`/`TENANT`), default label/description; café role templates (Owner, Admin, Manager, Cashier, Barista/Kitchen, Store Keeper).
+- [x] **P1-02 Catalog sync** — on deploy/boot: upsert system permissions, mark removed ones inactive (never delete), keep admin-edited labels.
   Tests: TC-RBAC-14.
-- [ ] **P1-03 Password auth** — argon2id, login, 15-min JWT access token, rotating refresh token in httpOnly+Secure+SameSite cookie, refresh-token reuse detection (revoke family), logout, logout-all-devices.
+- [x] **P1-03 Password auth** — argon2id, login, 15-min JWT access token, rotating refresh token in httpOnly+Secure+SameSite cookie, refresh-token reuse detection (revoke family), logout, logout-all-devices.
   Tests: TC-AUTH-01…07.
-- [ ] **P1-04 POS PIN login** — 4–6 digit PIN per user, only on a registered outlet device, lock after 5 wrong tries, quick user switch on the POS.
+- [x] **P1-04 POS PIN login** — 4–6 digit PIN per user, only on a registered outlet device, lock after 5 wrong tries, quick user switch on the POS.
   Tests: TC-AUTH-08, TC-AUTH-09.
-- [ ] **P1-05 Rate limiting** — Redis throttler on login, PIN, OTP, password reset; generic error messages (no user enumeration).
+- [x] **P1-05 Rate limiting** — Redis throttler on login, PIN, OTP, password reset; generic error messages (no user enumeration).
   Tests: TC-AUTH-10, TC-SEC-03.
-- [ ] **P1-06 Password reset & staff invite** — email link with single-use expiring token; invited staff set their own password.
+- [x] **P1-06 Password reset & staff invite** — email link with single-use expiring token; invited staff set their own password.
   Tests: TC-AUTH-11.
-- [ ] **P1-07 Effective permissions resolver** — union of the user's roles for the current outlet (outlet-scoped + all-outlet roles) ∩ café plan features; cached `perms:{userId}:{outletId}` in Redis; invalidated on role/permission/user-role/plan change via pub/sub.
+- [x] **P1-07 Effective permissions resolver** — union of the user's roles for the current outlet (outlet-scoped + all-outlet roles) ∩ café plan features; cached `perms:{userId}:{outletId}` in Redis; invalidated on role/permission/user-role/plan change via pub/sub.
   Tests: TC-RBAC-01…05.
-- [ ] **P1-08 Guards & decorators** — `@RequirePermissions()`, `@PlanFeature()`, `@PlatformOnly()`, `@Public()`; a CI check that fails if any route lacks one of them.
+- [x] **P1-08 Guards & decorators** — `@RequirePermissions()`, `@PlanFeature()`, `@PlatformOnly()`, `@Public()`; a CI check that fails if any route lacks one of them.
   Tests: TC-RBAC-06, TC-SEC-07.
-- [ ] **P1-09 Roles API** — CRUD, set permissions, system-role protection (Owner / Platform Super Admin can't be deleted, renamed or stripped), **no privilege escalation** (can only grant permissions you hold), platform permissions never assignable to café roles.
+- [x] **P1-09 Roles API** — CRUD, set permissions, system-role protection (Owner / Platform Super Admin can't be deleted, renamed or stripped), **no privilege escalation** (can only grant permissions you hold), platform permissions never assignable to café roles.
   Tests: TC-RBAC-07…11.
-- [ ] **P1-10 Users API** — CRUD, assign roles per outlet, set/reset PIN, deactivate (kills sessions), last-owner protection.
+- [x] **P1-10 Users API** — CRUD, assign roles per outlet, set/reset PIN, deactivate (kills sessions), last-owner protection.
   Tests: TC-RBAC-12, TC-RBAC-13.
-- [ ] **P1-11 Outlets & café settings API** — outlet CRUD; GST settings (GSTIN with format + checksum validation, registration type, FSSAI no., prices include GST, invoice prefix, service-charge toggle), opening hours.
+- [x] **P1-11 Outlets & café settings API** — outlet CRUD; GST settings (GSTIN with format + checksum validation, registration type, FSSAI no., prices include GST, invoice prefix, service-charge toggle), opening hours.
   Tests: TC-GST-13, TC-GST-14.
-- [ ] **P1-12 Platform API** — create café (tenant + first outlet + owner user + role templates in one transaction), suspend/reactivate café, plans & plan features, edit permission labels, custom permissions.
+- [x] **P1-12 Platform API** — create café (tenant + first outlet + owner user + role templates in one transaction), suspend/reactivate café, plans & plan features, edit permission labels, custom permissions.
   Tests: TC-SAAS-01, TC-SAAS-02.
-- [ ] **P1-13 Audit log** — interceptor/service recording who, what, before/after, IP, user agent for: role/permission changes, user changes, refunds, discounts, voids, stock adjustments, settings, logins. Read API with filters.
+- [x] **P1-13 Audit log** — interceptor/service recording who, what, before/after, IP, user agent for: role/permission changes, user changes, refunds, discounts, voids, stock adjustments, settings, logins. Read API with filters.
   Tests: TC-RBAC-15.
-- [ ] **P1-14 Dashboard auth UI** — login, PIN pad, silent refresh, outlet switcher, session-expired handling, `<Can permission>` component, permission-aware navigation.
-- [ ] **P1-15 Access-control screens** — Roles list, role editor (permissions grouped by module, "select all in module", only plan-allowed permissions shown), Users list & editor (roles per outlet, PIN, deactivate), Audit log viewer.
+- [x] **P1-14 Dashboard auth UI** — login, PIN pad, silent refresh, outlet switcher, session-expired handling, `<Can permission>` component, permission-aware navigation.
+- [x] **P1-15 Access-control screens** — Roles list, role editor (permissions grouped by module, "select all in module", only plan-allowed permissions shown), Users list & editor (roles per outlet, PIN, deactivate), Audit log viewer.
   Tests: TC-E2E-01.
-- [ ] **P1-16 Platform admin screens** — cafés list/create/suspend, plans, permission catalog.
-- [ ] **P1-17 Outlet settings screen** — GST, FSSAI, invoice prefix (live preview of the invoice number, max 16 chars), hours.
+- [x] **P1-16 Platform admin screens** — cafés list/create/suspend, plans, permission catalog.
+- [x] **P1-17 Outlet settings screen** — GST, FSSAI, invoice prefix (live preview of the invoice number, max 16 chars), hours.
 
 ---
 

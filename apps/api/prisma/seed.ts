@@ -24,6 +24,7 @@ import {
   type RoleTemplate,
 } from '@brewops/shared';
 import { PrismaClient } from '../src/generated/prisma/client';
+import { syncPermissionCatalog } from '../src/modules/rbac/catalog-sync';
 
 const rootEnv = resolve(process.cwd(), '../../.env');
 if (existsSync(rootEnv)) config({ path: rootEnv, quiet: true });
@@ -70,28 +71,9 @@ async function seedPlans() {
 }
 
 async function syncPermissions() {
-  for (const perm of PERMISSION_CATALOG) {
-    await prisma.permission.upsert({
-      where: { key: perm.key },
-      create: {
-        key: perm.key,
-        module: perm.module,
-        scope: perm.scope,
-        feature: perm.feature,
-        label: perm.label,
-        description: perm.description,
-        isSystem: true,
-      },
-      // Keep labels/descriptions that platform admins edited; code owns key, scope and feature.
-      update: { module: perm.module, scope: perm.scope, feature: perm.feature, isActive: true },
-    });
-  }
-  const removed = await prisma.permission.updateMany({
-    where: { isSystem: true, key: { notIn: PERMISSION_CATALOG.map((p) => p.key) } },
-    data: { isActive: false },
-  });
+  const result = await syncPermissionCatalog(prisma, PERMISSION_CATALOG);
   console.log(
-    `✓ permissions: ${PERMISSION_CATALOG.length} synced, ${removed.count} no longer in code marked inactive`,
+    `✓ permissions: ${result.synced} synced, ${result.deactivated} no longer in code marked inactive`,
   );
 }
 

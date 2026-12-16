@@ -25,6 +25,28 @@ const envSchema = z.object({
     .string()
     .optional()
     .transform((value) => value || undefined),
+
+  // --- Auth ---
+  /** HMAC key for access tokens. Generate with: openssl rand -base64 48 */
+  JWT_ACCESS_SECRET: z.string().min(32, 'must be at least 32 characters'),
+  /** Secure cookies need HTTPS; browsers also allow them on http://localhost and *.localhost. */
+  COOKIE_SECURE: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((value) => value === 'true'),
+
+  // --- Email ---
+  /** e.g. smtp://localhost:1025 (Mailpit). Empty = emails are only written to the log. */
+  SMTP_URL: z
+    .string()
+    .optional()
+    .transform((value) => value || undefined),
+  MAIL_FROM: z.string().default('BrewOps <no-reply@brewops.local>'),
+  /** Dashboard address used in emails; {sub} becomes the café slug or "admin". */
+  APP_URL_TEMPLATE: z
+    .string()
+    .regex(/\{sub\}/, 'must contain {sub}')
+    .default('http://{sub}.localhost:3001'),
 });
 
 export type Env = z.infer<typeof envSchema>;
