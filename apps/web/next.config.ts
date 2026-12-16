@@ -9,6 +9,9 @@ loadEnvConfig(repoRoot);
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // Don't write AGENTS.md / upgrade notes into the app folder on `next dev`
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   // @brewops/ui ships TypeScript source
   transpilePackages: ['@brewops/ui'],
   turbopack: { root: repoRoot },
