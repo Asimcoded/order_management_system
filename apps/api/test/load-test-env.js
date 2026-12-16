@@ -19,5 +19,15 @@ process.env.SENTRY_DSN = '';
 process.env.JWT_ACCESS_SECRET = 'integration-test-access-token-secret-000';
 process.env.SMTP_URL = '';
 process.env.APP_URL_TEMPLATE = 'http://{sub}.brewops.test';
+process.env.WEB_URL_TEMPLATE = 'http://{sub}.web.brewops.test';
+// Local SeaweedFS (docker compose), separate bucket from development
+process.env.S3_ENDPOINT = process.env.S3_ENDPOINT || 'http://localhost:9000';
+process.env.S3_PUBLIC_ENDPOINT = '';
+process.env.S3_BUCKET = 'brewops-test';
+process.env.S3_ACCESS_KEY_ID = process.env.S3_ACCESS_KEY_ID || 'brewops-local';
+process.env.S3_SECRET_ACCESS_KEY = process.env.S3_SECRET_ACCESS_KEY || 'brewops-local-secret';
+process.env.S3_FORCE_PATH_STYLE = 'true';
+process.env.S3_AUTO_CREATE_BUCKET = 'true';
+process.env.MEDIA_PUBLIC_URL = '';
 // Separate Redis database so tests can flush it without touching development data
 process.env.REDIS_URL = process.env.REDIS_URL.replace(/\/\d*$/, '') + '/15';

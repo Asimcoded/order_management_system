@@ -41,9 +41,31 @@ services:
       - '1025:1025'
       - '8025:8025'
 
-  # Local S3-compatible storage for menu images is added in Phase 2 (task P2-03).
-  # (The minio/minio image is no longer published on Docker Hub.)
+  # S3-compatible storage for menu images (production uses AWS S3 Mumbai or Cloudflare R2).
+  # SeaweedFS, because the minio/minio image is no longer published. Keys: docker/seaweedfs/s3.json
+  s3:
+    image: chrislusf/seaweedfs:4.58
+    command:
+      [
+        'server',
+        '-dir=/data',
+        '-s3',
+        '-s3.port=9000',
+        '-s3.config=/etc/seaweedfs/s3.json',
+        '-master.volumeSizeLimitMB=256',
+      ]
+    ports:
+      - '9000:9000'
+    volumes:
+      - s3data:/data
+      - ./docker/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'nc -z 127.0.0.1 9000']
+      interval: 5s
+      timeout: 3s
+      retries: 30
 
 volumes:
   pgdata:
   redisdata:
+  s3data:

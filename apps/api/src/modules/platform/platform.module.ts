@@ -18,6 +18,7 @@ import {
   CAFE_ROLE_TEMPLATES,
   createCustomPermissionSchema,
   createTenantSchema,
+  DEFAULT_TAX_CLASSES,
   planFeaturesSchema,
   updatePermissionSchema,
   type CreateTenantInput,
@@ -105,6 +106,9 @@ export class PlatformService {
             },
           });
           await tx.outlet.create({ data: await outletCreateData(tx, input.outlet, tenant.id) });
+          await tx.taxClass.createMany({
+            data: DEFAULT_TAX_CLASSES.map((tax) => ({ tenantId: tenant.id, ...tax })),
+          });
           const ownerRoleId = await this.createRolesFromTemplates(tx, tenant.id);
           const owner = await tx.user.create({
             data: {

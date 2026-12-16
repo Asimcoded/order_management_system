@@ -70,13 +70,16 @@ export function refreshSession(): Promise<boolean> {
   return refreshing;
 }
 
-export async function api<T>(path: string, init?: RequestInit, retry = true): Promise<T> {
+/** Sends a request with the access token and outlet; on a 401 refreshes once and retries. */
+async function send(path: string, init?: RequestInit, retry = true): Promise<Response> {
   const res = await fetch(`/api/v1${path}`, {
     ...init,
     credentials: 'include',
     headers: {
       Accept: 'application/json',
-      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(init?.body && typeof init.body === 'string'
+        ? { 'Content-Type': 'application/json' }
+        : {}),
       ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       ...(currentOutletId ? { 'X-Outlet-Id': currentOutletId } : {}),
       ...init?.headers,
@@ -84,21 +87,34 @@ export async function api<T>(path: string, init?: RequestInit, retry = true): Pr
   });
 
   if (res.status === 401 && retry && accessToken && !path.startsWith('/auth/')) {
-    if (await refreshSession()) return api<T>(path, init, false);
+    if (await refreshSession()) return send(path, init, false);
     expiredListeners.forEach((listener) => listener());
   }
+  return res;
+}
 
-  const body = res.status === 204 ? null : ((await res.json().catch(() => null)) as unknown);
-  if (!res.ok) {
-    throw new ApiError(
-      (body as ApiErrorBody | null) ?? {
-        statusCode: res.status,
-        error: res.statusText,
-        message: res.status >= 500 ? 'Something went wrong. Please try again.' : res.statusText,
-      },
-    );
-  }
-  return body as T;
+async function errorFrom(res: Response): Promise<ApiError> {
+  const body = (await res.json().catch(() => null)) as ApiErrorBody | null;
+  return new ApiError(
+    body ?? {
+      statusCode: res.status,
+      error: res.statusText,
+      message: res.status >= 500 ? 'Something went wrong. Please try again.' : res.statusText,
+    },
+  );
+}
+
+export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await send(path, init);
+  if (!res.ok) throw await errorFrom(res);
+  return (res.status === 204 ? null : await res.json().catch(() => null)) as T;
+}
+
+/** A file from the API (e.g. a PDF), with the same sign-in handling as api(). */
+export async function download(path: string): Promise<Blob> {
+  const res = await send(path);
+  if (!res.ok) throw await errorFrom(res);
+  return res.blob();
 }
 
 export const post = <T>(path: string, body?: unknown) =>

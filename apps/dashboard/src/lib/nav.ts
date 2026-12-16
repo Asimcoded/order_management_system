@@ -9,9 +9,11 @@ export interface NavItem {
 const CAFE_NAV: NavItem[] = [
   { href: '/home', label: 'Home', permission: 'dashboard.view' },
   { href: '/kitchen', label: 'Kitchen', permission: 'kitchen.view' },
+  { href: '/menu', label: 'Menu', permission: 'menu.view' },
   { href: '/users', label: 'Staff', permission: 'users.view' },
   { href: '/roles', label: 'Roles & permissions', permission: 'roles.view' },
   { href: '/settings/outlets', label: 'Outlets & GST', permission: 'settings.view' },
+  { href: '/settings/tables', label: 'Tables & QR', permission: 'settings.view' },
   { href: '/settings/devices', label: 'POS devices', permission: 'devices.manage' },
   { href: '/audit', label: 'Audit log', permission: 'audit.view' },
 ];

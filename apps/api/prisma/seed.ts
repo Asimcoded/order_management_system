@@ -10,6 +10,7 @@
  *
  * Runs as the schema owner (MIGRATION_DATABASE_URL), which is not subject to Row-Level Security.
  */
+import { randomInt } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { hash } from '@node-rs/argon2';
@@ -17,6 +18,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { config } from 'dotenv';
 import {
   CAFE_ROLE_TEMPLATES,
+  DEFAULT_TAX_CLASSES,
   PERMISSION_CATALOG,
   PLAN_FEATURES,
   PLATFORM_ROLE_TEMPLATES,
@@ -189,16 +191,15 @@ async function seedDemoCafe() {
       },
     }));
 
-  for (const tax of [
-    { name: 'GST 5% (restaurant service)', rateBp: 500, sacHsnCode: '996331', isDefault: true },
-    { name: 'Exempt', rateBp: 0, sacHsnCode: '996331', isDefault: false },
-  ]) {
+  for (const tax of DEFAULT_TAX_CLASSES) {
     await prisma.taxClass.upsert({
       where: { tenantId_name: { tenantId: tenant.id, name: tax.name } },
       create: { tenantId: tenant.id, ...tax },
       update: {},
     });
   }
+
+  await seedDemoMenu(tenant.id, outlet.id);
 
   const roles = new Map<string, string>();
   for (const template of CAFE_ROLE_TEMPLATES) {
@@ -212,6 +213,171 @@ async function seedDemoCafe() {
     roleId: roles.get('owner')!,
   });
   console.log(`✓ demo café "${tenant.slug}" with outlet "${outlet.slug}", owner ${owner.email}`);
+}
+
+/** A small sample menu and six tables, only if the demo café has no menu yet. */
+async function seedDemoMenu(tenantId: string, outletId: string) {
+  if (await prisma.category.count({ where: { tenantId } })) {
+    console.log('- demo menu already present');
+    return;
+  }
+  const gst = await prisma.taxClass.findFirstOrThrow({ where: { tenantId, isDefault: true } });
+  const group = async (
+    name: string,
+    minSelect: number,
+    maxSelect: number,
+    options: [string, number][],
+  ) =>
+    prisma.modifierGroup.create({
+      data: {
+        tenantId,
+        name,
+        minSelect,
+        maxSelect,
+        modifiers: {
+          create: options.map(([optionName, pricePaise], sortOrder) => ({
+            tenantId,
+            name: optionName,
+            pricePaise,
+            sortOrder,
+          })),
+        },
+      },
+    });
+  const milk = await group('Milk', 0, 1, [
+    ['Regular milk', 0],
+    ['Oat milk', 4000],
+    ['Almond milk', 5000],
+  ]);
+  const shots = await group('Extra shot', 0, 2, [['Espresso shot', 4000]]);
+
+  type Item = {
+    name: string;
+    price: number;
+    diet?: 'VEG' | 'EGG' | 'NON_VEG';
+    description?: string;
+    allergens?: string[];
+    sizes?: [string, number][];
+    groups?: string[];
+  };
+  const menu: { name: string; from?: string; to?: string; items: Item[] }[] = [
+    {
+      name: 'Coffee',
+      items: [
+        {
+          name: 'Cappuccino',
+          price: 16000,
+          allergens: ['milk'],
+          sizes: [
+            ['Regular', 0],
+            ['Large', 4000],
+          ],
+          groups: [milk.id, shots.id],
+        },
+        {
+          name: 'Café latte',
+          price: 17000,
+          allergens: ['milk'],
+          sizes: [
+            ['Regular', 0],
+            ['Large', 4000],
+          ],
+          groups: [milk.id, shots.id],
+        },
+        { name: 'Americano', price: 13000, groups: [shots.id] },
+        { name: 'South Indian filter coffee', price: 9000, allergens: ['milk'] },
+      ],
+    },
+    {
+      name: 'Breakfast',
+      from: '07:00',
+      to: '11:00',
+      items: [
+        {
+          name: 'Masala omelette',
+          price: 18000,
+          diet: 'EGG',
+          allergens: ['egg'],
+          description: 'Two eggs, onion, tomato, green chilli; with toast',
+        },
+        {
+          name: 'Avocado toast',
+          price: 26000,
+          allergens: ['gluten'],
+          description: 'Sourdough, smashed avocado, chilli flakes',
+        },
+      ],
+    },
+    {
+      name: 'Bakes',
+      items: [
+        { name: 'Butter croissant', price: 12000, allergens: ['gluten', 'milk'] },
+        {
+          name: 'Chocolate brownie',
+          price: 14000,
+          diet: 'EGG',
+          allergens: ['gluten', 'milk', 'egg'],
+        },
+        { name: 'Chicken puff', price: 9000, diet: 'NON_VEG', allergens: ['gluten'] },
+      ],
+    },
+  ];
+
+  for (const [categoryOrder, category] of menu.entries()) {
+    const created = await prisma.category.create({
+      data: {
+        tenantId,
+        name: category.name,
+        sortOrder: categoryOrder,
+        availableFrom: category.from ?? null,
+        availableTo: category.to ?? null,
+      },
+    });
+    for (const [itemOrder, item] of category.items.entries()) {
+      await prisma.menuItem.create({
+        data: {
+          tenantId,
+          categoryId: created.id,
+          name: item.name,
+          description: item.description ?? null,
+          pricePaise: item.price,
+          taxClassId: gst.id,
+          dietType: item.diet ?? 'VEG',
+          allergens: item.allergens ?? [],
+          sortOrder: itemOrder,
+          variants: {
+            create: (item.sizes ?? []).map(([name, priceDeltaPaise], sortOrder) => ({
+              tenantId,
+              name,
+              priceDeltaPaise,
+              sortOrder,
+            })),
+          },
+          modifierGroups: {
+            create: (item.groups ?? []).map((modifierGroupId, sortOrder) => ({
+              tenantId,
+              modifierGroupId,
+              sortOrder,
+            })),
+          },
+        },
+      });
+    }
+  }
+
+  const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
+  const code = () => Array.from({ length: 8 }, () => alphabet[randomInt(alphabet.length)]).join('');
+  await prisma.diningTable.createMany({
+    data: [1, 2, 3, 4, 5, 6].map((n) => ({
+      tenantId,
+      outletId,
+      name: `T${n}`,
+      code: code(),
+      seats: n <= 4 ? 2 : 4,
+      sortOrder: n - 1,
+    })),
+  });
+  console.log('✓ demo menu (3 categories, 9 items) and tables T1–T6');
 }
 
 async function main() {

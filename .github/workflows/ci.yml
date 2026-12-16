@@ -20,6 +20,12 @@ env:
   REDIS_URL: redis://localhost:6379
   API_INTERNAL_URL: http://localhost:4000
   JWT_ACCESS_SECRET: ci-only-access-token-secret-0123456789
+  S3_ENDPOINT: http://localhost:9000
+  S3_BUCKET: brewops-media
+  S3_ACCESS_KEY_ID: brewops-local
+  S3_SECRET_ACCESS_KEY: brewops-local-secret
+  S3_FORCE_PATH_STYLE: 'true'
+  S3_AUTO_CREATE_BUCKET: 'true'
   SEED_PLATFORM_ADMIN_EMAIL: admin@brewops.local
   SEED_PLATFORM_ADMIN_PASSWORD: ci-only-password
   SEED_DEMO_CAFE: 'true'
@@ -67,6 +73,9 @@ jobs:
           psql -h localhost -U brewops -d brewops -v ON_ERROR_STOP=1 \
             -c "CREATE ROLE brewops_app LOGIN PASSWORD 'brewops_app' NOSUPERUSER NOBYPASSRLS" \
             -c "CREATE DATABASE brewops_test OWNER brewops"
+
+      - name: Start S3-compatible storage (SeaweedFS, as in docker-compose.yml)
+        run: docker compose up -d --wait s3
 
       - name: Format check
         run: pnpm format:check

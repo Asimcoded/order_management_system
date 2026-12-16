@@ -105,21 +105,37 @@
 
 ---
 
-## Phase 2 — Menu (1 week)
+## Phase 2 — Menu (1 week) — ✅ done 2026-12-17
+
+> Notes:
+> - Public menu is `GET /public/outlets/:outlet/menu` with the café taken from the hostname, like every
+>   other café route (instead of a `:tenant` path segment). Also `GET /public/outlets` and
+>   `GET /public/tables/:code` (where a table QR leads).
+> - “Delete” always archives items, categories and add-on groups (orders arrive in Phase 3; order items
+>   keep their own name/price snapshot either way). Archived items can be restored.
+> - `is_veg` is a `diet_type` (VEG / EGG / NON_VEG) to cover the FSSAI egg mark.
+> - Sold out: an outlet's own switch wins; switching an item for every outlet resets the outlet switches.
+>   Changing prices, cost, tax class, size or add-on prices needs “Manage pricing”.
+> - `menu_item.availability_changed` is published to Redis (`rt:outlet:{id}:stock`); the Socket.IO
+>   gateway (P3-05) relays it to screens. TC-MENU-05's POS check therefore completes in Phase 3.
+> - TC-MENU-02/05/06 are checked through `POST /menu/quote`, the order-line check orders will use.
+> - Local S3 is SeaweedFS (the MinIO image is no longer published). Browser → storage uploads use
+>   signed URLs that cover the file name, type and size; the API then re-checks the picture with sharp.
+> - The table QR page on the website (`/{outlet}/t/{code}`) is built with table ordering (P5-07).
 
 Needs: P1.
 
-- [ ] **P2-01 Menu schema** — `categories`, `menu_items` (tax_class_id, is_veg, tags, channels), `item_variants`, `modifier_groups` (min/max), `modifiers`, `menu_item_modifier_groups`, `outlet_menu_overrides`, `tables`.
-- [ ] **P2-02 Menu API** — CRUD with sort order, archive instead of delete when referenced by past orders.
+- [x] **P2-01 Menu schema** — `categories`, `menu_items` (tax_class_id, is_veg, tags, channels), `item_variants`, `modifier_groups` (min/max), `modifiers`, `menu_item_modifier_groups`, `outlet_menu_overrides`, `tables`.
+- [x] **P2-02 Menu API** — CRUD with sort order, archive instead of delete when referenced by past orders.
   Tests: TC-MENU-01…03.
-- [ ] **P2-03 Image upload** — presigned upload to R2/S3, server-side resize to WebP (thumbnail + large), type/size limits.
+- [x] **P2-03 Image upload** — presigned upload to R2/S3, server-side resize to WebP (thumbnail + large), type/size limits.
   Tests: TC-MENU-04, TC-SEC-09.
-- [ ] **P2-04 Availability** — instant sold-out toggle, time-window schedules (breakfast menu), per-outlet price/availability overrides, `menu_item.availability_changed` socket event.
+- [x] **P2-04 Availability** — instant sold-out toggle, time-window schedules (breakfast menu), per-outlet price/availability overrides, `menu_item.availability_changed` socket event.
   Tests: TC-MENU-05, TC-MENU-06.
-- [ ] **P2-05 Public menu API** — `GET /public/:tenant/:outlet/menu`, cached in Redis, invalidated on change, excludes cost/internal fields.
+- [x] **P2-05 Public menu API** — `GET /public/:tenant/:outlet/menu`, cached in Redis, invalidated on change, excludes cost/internal fields.
   Tests: TC-MENU-07.
-- [ ] **P2-06 Menu management UI** — category drag-sort, item form (variants, modifiers, veg mark, tax class, image), bulk availability.
-- [ ] **P2-07 Tables & table QR** — tables per outlet, printable PDF sheet of QR codes linking to `/{outlet}/t/{table}`.
+- [x] **P2-06 Menu management UI** — category drag-sort, item form (variants, modifiers, veg mark, tax class, image), bulk availability.
+- [x] **P2-07 Tables & table QR** — tables per outlet, printable PDF sheet of QR codes linking to `/{outlet}/t/{table}`.
 
 ---
 

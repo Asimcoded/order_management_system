@@ -10,6 +10,17 @@ const csv = z
       .filter(Boolean),
   );
 
+const optionalString = z
+  .string()
+  .optional()
+  .transform((value) => value || undefined);
+
+const booleanString = (fallback: 'true' | 'false') =>
+  z
+    .enum(['true', 'false'])
+    .default(fallback)
+    .transform((value) => value === 'true');
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
@@ -47,6 +58,26 @@ const envSchema = z.object({
     .string()
     .regex(/\{sub\}/, 'must contain {sub}')
     .default('http://{sub}.localhost:3001'),
+  /** Customer website address (table QR codes); {sub} becomes the café slug. */
+  WEB_URL_TEMPLATE: z
+    .string()
+    .regex(/\{sub\}/, 'must contain {sub}')
+    .default('http://{sub}.localhost:3000'),
+
+  // --- File storage (S3-compatible). No bucket = image uploads are switched off. ---
+  /** Empty for AWS S3; e.g. http://localhost:9000 (local SeaweedFS) or the R2 endpoint */
+  S3_ENDPOINT: optionalString,
+  /** Address browsers upload to, when it differs from S3_ENDPOINT (e.g. inside Docker) */
+  S3_PUBLIC_ENDPOINT: optionalString,
+  S3_REGION: z.string().default('ap-south-1'),
+  S3_BUCKET: optionalString,
+  S3_ACCESS_KEY_ID: optionalString,
+  S3_SECRET_ACCESS_KEY: optionalString,
+  S3_FORCE_PATH_STYLE: booleanString('false'),
+  /** Create the bucket on start (local development and tests only) */
+  S3_AUTO_CREATE_BUCKET: booleanString('false'),
+  /** Public address of stored images (a CDN in production). Empty = served by the API at /api/v1/media/ */
+  MEDIA_PUBLIC_URL: optionalString,
 });
 
 export type Env = z.infer<typeof envSchema>;

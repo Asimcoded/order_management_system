@@ -39,7 +39,7 @@ pnpm db:seed
 pnpm dev
 ```
 
-`pnpm infra:up` starts PostgreSQL on **port 5433** (so it never clashes with a locally installed PostgreSQL on 5432), Redis on 6379 and Mailpit (dev email inbox) on <http://localhost:8025>.
+`pnpm infra:up` starts PostgreSQL on **port 5433** (so it never clashes with a locally installed PostgreSQL on 5432), Redis on 6379, Mailpit (dev email inbox) on <http://localhost:8025> and SeaweedFS (S3-compatible storage for menu photos) on port 9000. Integration tests need all of them running.
 
 | What                      | URL                                        |
 | ------------------------- | ------------------------------------------ |
@@ -52,7 +52,7 @@ pnpm dev
 | Test emails (Mailpit)     | <http://localhost:8025>                    |
 | Demo café through the API | <http://demo.localhost:3001/api/v1/tenant> |
 
-Seeded local accounts are defined in `.env` (`SEED_*`): a platform super admin (sign in at `admin.localhost:3001`) and the owner of the **Demo Café** (sign in at `demo.localhost:3001`). Invitation and password-reset emails land in Mailpit.
+Seeded local accounts are defined in `.env` (`SEED_*`): a platform super admin (sign in at `admin.localhost:3001`) and the owner of the **Demo Café** (sign in at `demo.localhost:3001`), which also gets a small sample menu and tables T1–T6. Invitation and password-reset emails land in Mailpit.
 
 ## Everyday commands
 
@@ -90,7 +90,7 @@ Rules when writing code:
 1. Add the model with a `tenantId` column to `schema.prisma`.
 2. Add the model name to `apps/api/src/modules/prisma/tenant-models.ts`.
 3. Create the migration, then add `ENABLE ROW LEVEL SECURITY` + the `tenant_isolation` policy for the new table in it (copy the pattern from `*_rls_and_app_role`).
-4. Add it to the isolation tests in `apps/api/test/tenancy.int-spec.ts`.
+4. `apps/api/test/rls-coverage.int-spec.ts` fails if any table with a `tenant_id` column lacks the policy, or if the model list and the tables disagree.
 
 ### Adding a permission
 
@@ -115,7 +115,15 @@ Rules when writing code:
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat(pos): …`), checked by a git hook; staged files are formatted and linted before each commit.
 - Never commit `.env` files or secrets.
 
-## Phase 0 notes
+## Menu, photos and tables
 
-- MinIO (local S3) is not in `docker-compose.yml`: its Docker Hub image is no longer published. An S3-compatible replacement is added with menu image uploads (task P2-03).
+- **Prices** are integer paise. Sizes add to the item price; add-ons add their own price; an outlet can have its own item price. `POST /menu/quote` checks and prices order lines against the live menu (size required, add-on limits, sold out, time windows in IST).
+- **Public menu** (`/api/v1/public/outlets/{outlet}/menu` on the café's address) is cached in Redis and never includes cost, tax class or other internal fields. Every menu change bumps a version number, so the next read is fresh.
+- **Photos** go from the browser straight to S3 storage with a signed URL that only accepts that file name, type and size (max 5 MB). The API then checks the bytes really are a JPG/PNG/WebP and stores two WebP sizes (400 px thumbnail, 1200 px large) under `menu/`. Without `MEDIA_PUBLIC_URL` the API serves them at `/api/v1/media/…`.
+- **Production storage:** set `S3_*` for AWS S3 (Mumbai) or Cloudflare R2, allow `PUT` from the café domains in the bucket's CORS rules, and add a lifecycle rule deleting `uploads/` after 1 day (abandoned uploads). Put a CDN in front and set `MEDIA_PUBLIC_URL`.
+- **Tables** get random 8-character codes; their QR codes link to `{café website}/{outlet}/t/{code}` (`WEB_URL_TEMPLATE`). _Tables & QR_ prints an A4 sheet; _New code_ retires a printed code.
+
+## Notes
+
+- Local S3 storage is SeaweedFS (`docker/seaweedfs/s3.json` holds the local-only keys): the MinIO image is no longer published on Docker Hub.
 - Dependency majors newer than the ones used here (TypeScript 7, NestJS 12, Prisma 8 RC) were deliberately not adopted yet.

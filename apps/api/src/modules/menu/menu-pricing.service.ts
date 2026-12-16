@@ -1,0 +1,120 @@
+import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import type { CartLineInput, MenuChannel, PricedLineDto } from '@brewops/shared';
+import { PrismaService } from '../prisma/prisma.service';
+import { isOpenNow, isSoldOut, outletPrice, scheduleText } from './menu-rules';
+
+const WHERE_SOLD: Record<MenuChannel, string> = {
+  POS: 'at the counter',
+  ONLINE: 'online',
+  TABLE: 'at the table',
+};
+
+/**
+ * Checks what someone wants to order against the live menu and prices it (TC-MENU-02, 05, 06, 08).
+ * 400 = the request itself is wrong (missing size, too many options); 409 = the menu says no right
+ * now (sold out, outside its hours, archived). Orders (Phase 3) snapshot these lines.
+ */
+@Injectable()
+export class MenuPricingService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async price(
+    input: { outletId: string; channel: MenuChannel; lines: CartLineInput[] },
+    at = new Date(),
+  ): Promise<PricedLineDto[]> {
+    const db = this.prisma.db;
+    const outlet = await db.outlet.findFirst({ where: { id: input.outletId, isActive: true } });
+    if (!outlet) throw new BadRequestException('Unknown outlet');
+
+    const items = await db.menuItem.findMany({
+      where: { id: { in: [...new Set(input.lines.map((l) => l.menuItemId))] } },
+      include: {
+        category: true,
+        taxClass: true,
+        variants: { where: { archivedAt: null } },
+        modifierGroups: {
+          orderBy: { sortOrder: 'asc' },
+          include: {
+            modifierGroup: {
+              include: {
+                modifiers: { where: { archivedAt: null }, orderBy: { sortOrder: 'asc' } },
+              },
+            },
+          },
+        },
+        overrides: { where: { outletId: outlet.id } },
+      },
+    });
+    const byId = new Map(items.map((i) => [i.id, i]));
+
+    return input.lines.map((line) => {
+      const item = byId.get(line.menuItemId);
+      if (!item) throw new BadRequestException('Unknown menu item');
+      if (item.archivedAt || item.category.archivedAt || !item.category.isActive) {
+        throw new ConflictException(`${item.name} is no longer on the menu`);
+      }
+      if (!item.channels.includes(input.channel)) {
+        throw new ConflictException(`${item.name} isn’t sold ${WHERE_SOLD[input.channel]}`);
+      }
+      if (isSoldOut(item, outlet.id)) throw new ConflictException(`${item.name} is sold out`);
+      for (const window of [item.category, item]) {
+        if (!isOpenNow(window, at)) {
+          throw new ConflictException(
+            `${item.name} is only available ${scheduleText(window)} (IST)`,
+          );
+        }
+      }
+
+      let variant: (typeof item.variants)[number] | undefined;
+      if (item.variants.length) {
+        if (!line.variantId) throw new BadRequestException(`Choose a size for ${item.name}`);
+        variant = item.variants.find((v) => v.id === line.variantId);
+        if (!variant) throw new BadRequestException(`That size isn’t available for ${item.name}`);
+        if (!variant.isAvailable)
+          throw new ConflictException(`${item.name} (${variant.name}) is sold out`);
+      } else if (line.variantId) {
+        throw new BadRequestException(`${item.name} doesn’t come in sizes`);
+      }
+
+      const groups = item.modifierGroups
+        .map((link) => link.modifierGroup)
+        .filter((g) => !g.archivedAt);
+      const chosen = new Set(line.modifierIds);
+      const modifiers: PricedLineDto['modifiers'] = [];
+      let matched = 0;
+      for (const group of groups) {
+        const picked = group.modifiers.filter((m) => chosen.has(m.id));
+        matched += picked.length;
+        if (picked.length < group.minSelect) {
+          throw new BadRequestException(`Choose at least ${group.minSelect} from ${group.name}`);
+        }
+        if (picked.length > group.maxSelect) {
+          throw new BadRequestException(`Choose at most ${group.maxSelect} from ${group.name}`);
+        }
+        for (const m of picked) {
+          if (!m.isAvailable) throw new ConflictException(`${m.name} is sold out`);
+          modifiers.push({ id: m.id, name: m.name, pricePaise: m.pricePaise });
+        }
+      }
+      if (matched !== chosen.size)
+        throw new BadRequestException(`That option isn’t available for ${item.name}`);
+
+      const unitPricePaise =
+        outletPrice(item, outlet.id) +
+        (variant?.priceDeltaPaise ?? 0) +
+        modifiers.reduce((sum, m) => sum + m.pricePaise, 0);
+      return {
+        menuItemId: item.id,
+        variantId: variant?.id ?? null,
+        name: variant ? `${item.name} (${variant.name})` : item.name,
+        modifiers,
+        quantity: line.quantity,
+        unitPricePaise,
+        lineTotalPaise: unitPricePaise * line.quantity,
+        taxRateBp: item.taxClass.rateBp,
+        sacHsnCode: item.taxClass.sacHsnCode,
+        pricesIncludeTax: outlet.pricesIncludeTax,
+      };
+    });
+  }
+}

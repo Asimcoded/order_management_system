@@ -12,6 +12,8 @@ export interface IstDateParts {
   day: number;
   hour: number;
   minute: number;
+  /** 0 = Sunday … 6 = Saturday */
+  dayOfWeek: number;
 }
 
 export function toIstParts(date: Date): IstDateParts {
@@ -22,6 +24,7 @@ export function toIstParts(date: Date): IstDateParts {
     day: ist.getUTCDate(),
     hour: ist.getUTCHours(),
     minute: ist.getUTCMinutes(),
+    dayOfWeek: ist.getUTCDay(),
   };
 }
 

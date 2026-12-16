@@ -158,3 +158,170 @@ export interface TenantSummaryDto {
   userCount: number;
   createdAt: string;
 }
+
+// ---------------------------------------------------------------------------
+// Menu (Phase 2)
+// ---------------------------------------------------------------------------
+
+export interface MenuImageDto {
+  thumb: string;
+  large: string;
+}
+
+export interface TaxClassDto {
+  id: string;
+  name: string;
+  rateBp: number;
+  sacHsnCode: string;
+  isDefault: boolean;
+  isActive: boolean;
+}
+
+export interface CategoryDto {
+  id: string;
+  name: string;
+  description: string | null;
+  sortOrder: number;
+  isActive: boolean;
+  availableDays: string[];
+  availableFrom: string | null;
+  availableTo: string | null;
+  itemCount: number;
+  archivedAt: string | null;
+}
+
+export interface VariantDto {
+  id: string;
+  name: string;
+  priceDeltaPaise: number;
+  isAvailable: boolean;
+}
+
+export interface OutletOverrideDto {
+  outletId: string;
+  pricePaise: number | null;
+  isAvailable: boolean | null;
+}
+
+/** Dashboard view of an item, including internal fields (cost, tax class) */
+export interface MenuItemDto {
+  id: string;
+  categoryId: string;
+  name: string;
+  description: string | null;
+  image: MenuImageDto | null;
+  pricePaise: number;
+  costPaise: number | null;
+  taxClassId: string;
+  dietType: 'VEG' | 'EGG' | 'NON_VEG';
+  tags: string[];
+  allergens: string[];
+  channels: ('POS' | 'ONLINE' | 'TABLE')[];
+  isAvailable: boolean;
+  availableDays: string[];
+  availableFrom: string | null;
+  availableTo: string | null;
+  sortOrder: number;
+  variants: VariantDto[];
+  modifierGroupIds: string[];
+  overrides: OutletOverrideDto[];
+  archivedAt: string | null;
+}
+
+export interface ModifierDto {
+  id: string;
+  name: string;
+  pricePaise: number;
+  isAvailable: boolean;
+}
+
+export interface ModifierGroupDto {
+  id: string;
+  name: string;
+  minSelect: number;
+  maxSelect: number;
+  modifiers: ModifierDto[];
+  itemCount: number;
+}
+
+export interface UploadTicketDto {
+  /** PUT the file here with the given headers, then attach `key` to the item */
+  uploadUrl: string;
+  key: string;
+  headers: Record<string, string>;
+  expiresAt: string;
+}
+
+/** Customer-facing menu: no cost, tax class or other internal fields (TC-MENU-07) */
+export interface PublicMenuItemDto {
+  id: string;
+  name: string;
+  description: string | null;
+  image: MenuImageDto | null;
+  dietType: 'VEG' | 'EGG' | 'NON_VEG';
+  tags: string[];
+  allergens: string[];
+  /** This outlet's price */
+  pricePaise: number;
+  variants: { id: string; name: string; pricePaise: number; isAvailable: boolean }[];
+  modifierGroups: {
+    id: string;
+    name: string;
+    minSelect: number;
+    maxSelect: number;
+    modifiers: ModifierDto[];
+  }[];
+  /** Sold out (switched off) right now */
+  soldOut: boolean;
+  /** Inside its time window right now */
+  availableNow: boolean;
+  /** e.g. "07:00–11:00 · mon, tue" */
+  schedule: string | null;
+}
+
+export interface PublicMenuDto {
+  outlet: {
+    name: string;
+    slug: string;
+    city: string;
+    pricesIncludeTax: boolean;
+    fssaiNo: string | null;
+    acceptsOnlineOrders: boolean;
+  };
+  channel: 'POS' | 'ONLINE' | 'TABLE';
+  categories: {
+    id: string;
+    name: string;
+    description: string | null;
+    availableNow: boolean;
+    schedule: string | null;
+    items: PublicMenuItemDto[];
+  }[];
+  generatedAt: string;
+}
+
+/** A checked, priced order line (what an order item snapshots) */
+export interface PricedLineDto {
+  menuItemId: string;
+  variantId: string | null;
+  /** "Latte (Medium)" */
+  name: string;
+  modifiers: { id: string; name: string; pricePaise: number }[];
+  quantity: number;
+  unitPricePaise: number;
+  lineTotalPaise: number;
+  taxRateBp: number;
+  sacHsnCode: string;
+  pricesIncludeTax: boolean;
+}
+
+export interface DiningTableDto {
+  id: string;
+  outletId: string;
+  name: string;
+  code: string;
+  seats: number | null;
+  isActive: boolean;
+  /** Address printed in the QR code */
+  url: string;
+}

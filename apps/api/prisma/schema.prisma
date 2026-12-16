@@ -39,6 +39,23 @@ enum UserStatus {
   DEACTIVATED
 }
 
+/// FSSAI veg / egg / non-veg mark (green dot, brown dot, red dot)
+enum DietType {
+  VEG
+  EGG
+  NON_VEG
+}
+
+/// Where an item can be ordered
+enum MenuChannel {
+  /// Counter / POS
+  POS
+  /// Website and app (pickup now, delivery later)
+  ONLINE
+  /// Table QR code
+  TABLE
+}
+
 enum SessionKind {
   /// Email + password (dashboard, back office)
   PASSWORD
@@ -125,6 +142,15 @@ model Tenant {
   taxClasses TaxClass[]
   posDevices PosDevice[]
 
+  categories          Category[]
+  menuItems           MenuItem[]
+  itemVariants        ItemVariant[]
+  modifierGroups      ModifierGroup[]
+  modifiers           Modifier[]
+  itemModifierGroups  MenuItemModifierGroup[]
+  outletMenuOverrides OutletMenuOverride[]
+  diningTables        DiningTable[]
+
   @@map("tenants")
 }
 
@@ -159,9 +185,11 @@ model Outlet {
   createdAt            DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant     Tenant      @relation(fields: [tenantId], references: [id])
-  userRoles  UserRole[]
-  posDevices PosDevice[]
+  tenant        Tenant               @relation(fields: [tenantId], references: [id])
+  userRoles     UserRole[]
+  posDevices    PosDevice[]
+  menuOverrides OutletMenuOverride[]
+  diningTables  DiningTable[]
 
   @@unique([tenantId, slug])
   @@unique([tenantId, invoicePrefix])
@@ -263,7 +291,8 @@ model TaxClass {
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant Tenant @relation(fields: [tenantId], references: [id])
+  tenant    Tenant     @relation(fields: [tenantId], references: [id])
+  menuItems MenuItem[]
 
   @@unique([tenantId, name])
   @@index([tenantId])
@@ -357,4 +386,186 @@ model UserToken {
 
   @@index([tenantId])
   @@map("user_tokens")
+}
+
+// ---------------------------------------------------------------------------
+// Menu (Phase 2). Nothing here is ever hard-deleted once created: archived_at hides it,
+// because orders and invoices refer to items (they also keep their own name/price snapshot).
+// Schedules: available_days (empty = every day) and available_from/to (HH:MM IST, may cross midnight).
+// ---------------------------------------------------------------------------
+
+model Category {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  name          String
+  description   String?
+  sortOrder     Int       @default(0) @map("sort_order")
+  /// false = hidden from every menu
+  isActive      Boolean   @default(true) @map("is_active")
+  availableDays String[]  @default([]) @map("available_days")
+  availableFrom String?   @map("available_from") @db.Char(5)
+  availableTo   String?   @map("available_to") @db.Char(5)
+  archivedAt    DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id])
+  items  MenuItem[]
+
+  @@index([tenantId, sortOrder])
+  @@map("categories")
+}
+
+model MenuItem {
+  id            String        @id @default(uuid(7)) @db.Uuid
+  tenantId      String        @map("tenant_id") @db.Uuid
+  categoryId    String        @map("category_id") @db.Uuid
+  name          String
+  description   String?
+  /// Storage key prefix; the files are {key}-thumb.webp and {key}-large.webp
+  imageKey      String?       @map("image_key")
+  /// Base price (variants add their price_delta). Tax-inclusive or not per outlet setting.
+  pricePaise    Int           @map("price_paise")
+  /// Internal estimate for margins; never shown to customers
+  costPaise     Int?          @map("cost_paise")
+  taxClassId    String        @map("tax_class_id") @db.Uuid
+  dietType      DietType      @default(VEG) @map("diet_type")
+  tags          String[]      @default([])
+  allergens     String[]      @default([])
+  channels      MenuChannel[] @default([POS, ONLINE, TABLE])
+  /// Sold-out switch for every outlet (outlet_menu_overrides can switch one outlet off)
+  isAvailable   Boolean       @default(true) @map("is_available")
+  availableDays String[]      @default([]) @map("available_days")
+  availableFrom String?       @map("available_from") @db.Char(5)
+  availableTo   String?       @map("available_to") @db.Char(5)
+  sortOrder     Int           @default(0) @map("sort_order")
+  archivedAt    DateTime?     @map("archived_at") @db.Timestamptz(3)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant         Tenant                  @relation(fields: [tenantId], references: [id])
+  category       Category                @relation(fields: [categoryId], references: [id])
+  taxClass       TaxClass                @relation(fields: [taxClassId], references: [id])
+  variants       ItemVariant[]
+  modifierGroups MenuItemModifierGroup[]
+  overrides      OutletMenuOverride[]
+
+  @@index([tenantId, categoryId, sortOrder])
+  @@map("menu_items")
+}
+
+/// Sizes such as Small / Medium / Large
+model ItemVariant {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  tenantId        String    @map("tenant_id") @db.Uuid
+  menuItemId      String    @map("menu_item_id") @db.Uuid
+  name            String
+  /// Added to the item's (or outlet's) base price; may be negative
+  priceDeltaPaise Int       @default(0) @map("price_delta_paise")
+  isAvailable     Boolean   @default(true) @map("is_available")
+  sortOrder       Int       @default(0) @map("sort_order")
+  archivedAt      DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id])
+  menuItem MenuItem @relation(fields: [menuItemId], references: [id])
+
+  @@index([tenantId, menuItemId])
+  @@map("item_variants")
+}
+
+/// Add-on group such as "Milk" (choose 0–1) or "Extra shots" (choose 0–3), shared by items
+model ModifierGroup {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  name       String
+  minSelect  Int       @default(0) @map("min_select")
+  maxSelect  Int       @default(1) @map("max_select")
+  sortOrder  Int       @default(0) @map("sort_order")
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant    Tenant                  @relation(fields: [tenantId], references: [id])
+  modifiers Modifier[]
+  items     MenuItemModifierGroup[]
+
+  @@index([tenantId])
+  @@map("modifier_groups")
+}
+
+model Modifier {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  groupId     String    @map("group_id") @db.Uuid
+  name        String
+  pricePaise  Int       @default(0) @map("price_paise")
+  isAvailable Boolean   @default(true) @map("is_available")
+  sortOrder   Int       @default(0) @map("sort_order")
+  archivedAt  DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant        @relation(fields: [tenantId], references: [id])
+  group  ModifierGroup @relation(fields: [groupId], references: [id])
+
+  @@index([tenantId, groupId])
+  @@map("modifiers")
+}
+
+model MenuItemModifierGroup {
+  tenantId        String @map("tenant_id") @db.Uuid
+  menuItemId      String @map("menu_item_id") @db.Uuid
+  modifierGroupId String @map("modifier_group_id") @db.Uuid
+  sortOrder       Int    @default(0) @map("sort_order")
+
+  tenant        Tenant        @relation(fields: [tenantId], references: [id])
+  menuItem      MenuItem      @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  modifierGroup ModifierGroup @relation(fields: [modifierGroupId], references: [id], onDelete: Cascade)
+
+  @@id([menuItemId, modifierGroupId])
+  @@index([tenantId])
+  @@map("menu_item_modifier_groups")
+}
+
+/// One outlet's own price and/or sold-out state for an item (NULL = use the item's)
+model OutletMenuOverride {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  outletId    String   @map("outlet_id") @db.Uuid
+  menuItemId  String   @map("menu_item_id") @db.Uuid
+  pricePaise  Int?     @map("price_paise")
+  isAvailable Boolean? @map("is_available")
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id])
+  outlet   Outlet   @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  menuItem MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+
+  @@unique([outletId, menuItemId])
+  @@index([tenantId])
+  @@map("outlet_menu_overrides")
+}
+
+/// Dine-in tables; each has a QR code linking to /{outlet}/t/{code}
+model DiningTable {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  outletId  String   @map("outlet_id") @db.Uuid
+  name      String
+  /// Random, unguessable code printed in the QR link
+  code      String   @unique
+  seats     Int?
+  sortOrder Int      @default(0) @map("sort_order")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  outlet Outlet @relation(fields: [outletId], references: [id])
+
+  @@unique([outletId, name])
+  @@index([tenantId])
+  @@map("tables")
 }

@@ -9,6 +9,7 @@ describe('IST conversion', () => {
       day: 15,
       hour: 0,
       minute: 15,
+      dayOfWeek: 2, // Tuesday in India (still Monday in UTC)
     });
   });
 });

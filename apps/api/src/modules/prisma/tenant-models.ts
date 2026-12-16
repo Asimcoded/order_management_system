@@ -17,4 +17,12 @@ export const TENANT_MODELS: ReadonlySet<string> = new Set([
   'AuthSession',
   'PosDevice',
   'UserToken',
+  'Category',
+  'MenuItem',
+  'ItemVariant',
+  'ModifierGroup',
+  'Modifier',
+  'MenuItemModifierGroup',
+  'OutletMenuOverride',
+  'DiningTable',
 ]);

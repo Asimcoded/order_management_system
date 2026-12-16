@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "brewops-local",
+      "credentials": [{ "accessKey": "brewops-local", "secretKey": "brewops-local-secret" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

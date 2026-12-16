@@ -12,12 +12,16 @@ import { AuthGuard } from './modules/auth/auth.guard';
 import { CoreModule } from './modules/core.module';
 import { HealthModule } from './modules/health/health.module';
 import { MailModule } from './modules/mail/mail.service';
+import { MenuModule } from './modules/menu/menu.module';
 import { OutletsModule } from './modules/outlets/outlets.module';
 import { PlatformModule } from './modules/platform/platform.module';
 import { RbacModule } from './modules/rbac/rbac.module';
 import { UsersModule } from './modules/users/users.module';
 import { PrismaModule } from './modules/prisma/prisma.module';
+import { RealtimeModule } from './modules/realtime/events.service';
 import { RedisModule } from './modules/redis/redis.module';
+import { StorageModule } from './modules/storage/storage.service';
+import { TablesModule } from './modules/tables/tables.module';
 import { TenancyModule } from './modules/tenancy/tenancy.module';
 
 @Module({
@@ -54,6 +58,8 @@ import { TenancyModule } from './modules/tenancy/tenancy.module';
     }),
     PrismaModule,
     RedisModule,
+    StorageModule,
+    RealtimeModule,
     MailModule,
     CoreModule,
     TenancyModule,
@@ -64,6 +70,8 @@ import { TenancyModule } from './modules/tenancy/tenancy.module';
     OutletsModule,
     AuditModule,
     PlatformModule,
+    MenuModule,
+    TablesModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
