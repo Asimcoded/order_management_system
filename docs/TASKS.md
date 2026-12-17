@@ -139,33 +139,64 @@ Needs: P1.
 
 ---
 
-## Phase 3 — POS + Orders + Cash + GST billing (2.5 weeks)
+## Phase 3 — POS + Orders + Cash + GST billing (2.5 weeks) — built 2026-12-17 (P3-12, P3-14 partly open)
+
+> Notes:
+> - **Live updates:** each API instance relays Redis pub/sub (`rt:{room}`) to its own Socket.IO clients
+>   instead of using `@socket.io/redis-adapter`; missed events are replayed from a Redis stream
+>   (`rts:{room}`, last ~1,000 / 24 h). Socket path `/api/socket.io/`; the dashboard's dev proxy has a
+>   rule for it (long-polling in dev; Caddy proxies WebSockets in production).
+> - **Counter orders are accepted automatically** (PLACED → ACCEPTED by the system, in the history).
+>   Extra transition **READY → PREPARING** ("recall" on the kitchen display).
+> - **Registers:** a PIN session carries its device (`did` in the token). Taking a payment needs a
+>   register with an open shift; a dashboard session can only place pay-later dine-in orders.
+>   Cash in/out is a manager permission (`pos.cash_in_out`) in the role templates.
+> - **Discount limits per role** (`roles.max_discount_bp`, editable in the role editor): cashier 10%,
+>   manager 25%, Owner none. Above the limit a manager types their PIN on the POS (`order.discount_approved`).
+> - **Kitchen display** reads `GET /orders/kitchen` (needs only `kitchen.view`), so kitchen staff don't
+>   need the full order list.
+> - **Invoice numbers** `PREFIX/26-27/000001` (≤ 16 characters, so the outlet prefix is ≤ 3); credit
+>   notes `PREFIX/26-27/C00001`. Allocated inside the paying transaction (rollback returns the number).
+>   A database trigger blocks changes to issued invoices, their lines and credit notes.
+> - **Offline bills** use the register's series `{prefix}{device code}/{2627}/{00001}` (device codes
+>   T1…T9, then U1…). The server stores what the register charged and flags any difference
+>   (`sync_conflict`, shown under Orders → "Offline bills to check") instead of refusing the bill.
+>   Offline bills older than 2 hours are stored as completed.
+> - **Printing:** browser print (80 mm HTML) everywhere; optional raw ESC/POS through QZ Tray with
+>   drawer kick on cash. Raw mode prints "Rs." (most thermal printers have no ₹ glyph); the browser
+>   receipt prints ₹. QZ Tray needs a signing certificate before the pilot, or it asks on every print.
+> - **Open items:**
+>   - P3-12: TC-HW-01…04 need the pilot's printer and drawer. There is no credit-note print layout
+>     yet. The pickup code and QR on the receipt come with the tracker (Phase 4).
+>   - P3-14: TC-OFF-06 — the queue survives a reload (IndexedDB), but a POS reloaded while offline
+>     can't open or sign in until the network is back (no service worker yet).
+>   - `payments` rows can't be updated (`REVOKE UPDATE`); revisit when online payments arrive (Phase 5).
 
 Needs: P2.
 
-- [ ] **P3-01 Orders & billing schema** — `orders`, `order_items` (name/price/tax snapshot), `order_item_modifiers`, `order_status_history`, `payments`, `shifts`, `shift_cash_movements`, `invoice_series`, `invoices`, `invoice_lines`, `credit_notes`, `pos_devices`.
-- [ ] **P3-02 Pricing & GST engine (shared, pure functions)** — line totals with variants/modifiers, discounts applied before tax, GST-inclusive reverse calculation, CGST/SGST split per line, IGST support, optional service charge (+GST), round-off to the rupee, composition/unregistered output (no tax lines). Used identically by POS, web and API.
+- [x] **P3-01 Orders & billing schema** — `orders`, `order_items` (name/price/tax snapshot), `order_item_modifiers`, `order_status_history`, `payments`, `shifts`, `shift_cash_movements`, `invoice_series`, `invoices`, `invoice_lines`, `credit_notes`, `pos_devices`.
+- [x] **P3-02 Pricing & GST engine (shared, pure functions)** — line totals with variants/modifiers, discounts applied before tax, GST-inclusive reverse calculation, CGST/SGST split per line, IGST support, optional service charge (+GST), round-off to the rupee, composition/unregistered output (no tax lines). Used identically by POS, web and API.
   Tests: TC-GST-01…12.
-- [ ] **P3-03 Order state machine** — allowed transitions only (§7.1), permission per transition, history row, socket event, side-effect hooks (stock, print, notify).
+- [x] **P3-03 Order state machine** — allowed transitions only (§7.1), permission per transition, history row, socket event, side-effect hooks (stock, print, notify).
   Tests: TC-ORD-05…08.
-- [ ] **P3-04 Orders API** — create with `Idempotency-Key`, **server-side re-pricing** (ignore client prices), list/filter/search, detail, transition, cancel with reason.
+- [x] **P3-04 Orders API** — create with `Idempotency-Key`, **server-side re-pricing** (ignore client prices), list/filter/search, detail, transition, cancel with reason.
   Tests: TC-ORD-01…04, TC-ORD-09.
-- [ ] **P3-05 Real-time gateway** — Socket.IO with JWT auth, rooms per outlet (§3), Redis adapter, reconnect + missed-event catch-up (fetch since last event id).
+- [x] **P3-05 Real-time gateway** — Socket.IO with JWT auth, rooms per outlet (§3), Redis adapter, reconnect + missed-event catch-up (fetch since last event id).
   Tests: TC-ORD-10, TC-PERF-03.
-- [ ] **P3-06 Shifts & cash drawer** — open shift with opening cash, cash in/out with reason, close with counted cash, expected vs counted, shift report; one open shift per device.
+- [x] **P3-06 Shifts & cash drawer** — open shift with opening cash, cash in/out with reason, close with counted cash, expected vs counted, shift report; one open shift per device.
   Tests: TC-SHIFT-01…04.
-- [ ] **P3-07 Cash & split payments** — tendered/change, split across methods, pay-later for dine-in settled at end.
+- [x] **P3-07 Cash & split payments** — tendered/change, split across methods, pay-later for dine-in settled at end.
   Tests: TC-PAY-01, TC-PAY-02.
-- [ ] **P3-08 Invoice service** — creates invoice when order is paid/settled; doc type from outlet registration (Tax Invoice / Bill of Supply / plain bill); **gap-free number per outlet per financial year** under row lock; immutable after issue; B2B buyer GSTIN capture & validation; cancel (keeps number) and credit notes with own series.
+- [x] **P3-08 Invoice service** — creates invoice when order is paid/settled; doc type from outlet registration (Tax Invoice / Bill of Supply / plain bill); **gap-free number per outlet per financial year** under row lock; immutable after issue; B2B buyer GSTIN capture & validation; cancel (keeps number) and credit notes with own series.
   Tests: TC-INV-01…09.
-- [ ] **P3-09 Discounts & manager override** — percent/flat, max discount per role, manager PIN override, audited.
+- [x] **P3-09 Discounts & manager override** — percent/flat, max discount per role, manager PIN override, audited.
   Tests: TC-ORD-11, TC-ORD-12.
-- [ ] **P3-10 POS UI** — touch grid by category, search, item modal (variants/modifiers), cart, notes, hold/recall, customer name/phone (with consent), dine-in table / takeaway, payment screen (cash keypad with quick-amount buttons, split), large touch targets.
+- [x] **P3-10 POS UI** — touch grid by category, search, item modal (variants/modifiers), cart, notes, hold/recall, customer name/phone (with consent), dine-in table / takeaway, payment screen (cash keypad with quick-amount buttons, split), large touch targets.
   Tests: TC-E2E-02.
-- [ ] **P3-11 Kitchen Display** — tickets by status with timers, bump to next stage, new-ticket sound, colour by waiting time, recall bumped ticket.
+- [x] **P3-11 Kitchen Display** — tickets by status with timers, bump to next stage, new-ticket sound, colour by waiting time, recall bumped ticket.
 - [ ] **P3-12 Printing** — QZ Tray (or local print agent) integration; 80 mm receipt template per doc type (café legal name, address, GSTIN, FSSAI, invoice no./date, SAC 996331, items, taxable value, CGST/SGST, discount, round-off, total, payment method, pickup code + QR); KOT template; cash-drawer kick on cash only; reprint marked "DUPLICATE".
   Tests: TC-HW-01…04, TC-INV-10.
-- [ ] **P3-13 Live order board (dashboard)** — all channels, filters, status counts, timers.
+- [x] **P3-13 Live order board (dashboard)** — all channels, filters, status counts, timers.
 - [ ] **P3-14 Offline cash orders (POS)** — IndexedDB queue, client-generated order UUIDs, **per-device offline invoice series** (e.g. `MG1T1/2627/00012`) so offline bills are valid and never collide with server numbers, local receipt printing, sync with idempotent replay, conflict report. *(Moved earlier from Phase 8 because the pilot runs on one server.)*
   Tests: TC-OFF-01…06.
 

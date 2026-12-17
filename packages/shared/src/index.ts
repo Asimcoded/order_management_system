@@ -6,3 +6,5 @@ export * from './gst';
 export * from './schemas';
 export * from './api-types';
 export * from './menu';
+export * from './billing';
+export * from './orders';

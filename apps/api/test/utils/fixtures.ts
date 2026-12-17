@@ -212,3 +212,32 @@ export function as(app: NestExpressApplication, sub: string, token: string, outl
     delete: (url: string) => prep(request(server).delete(`/api/v1${url}`)),
   };
 }
+
+/** Registers a browser as a POS for an outlet; returns its device cookie. */
+export async function registerDevice(
+  app: NestExpressApplication,
+  sub: string,
+  ownerToken: string,
+  outletId: string,
+  name = 'Counter tablet',
+): Promise<string> {
+  const res = await as(app, sub, ownerToken).post('/devices', { outletId, name }).expect(201);
+  return cookieFrom(res, 'brewops_device')!;
+}
+
+/** Signs a staff member in with their PIN on a registered POS device (session locked to it). */
+export async function pinSession(
+  app: NestExpressApplication,
+  sub: string,
+  deviceCookie: string,
+  userId: string,
+  pin: string,
+): Promise<string> {
+  const res = await request(app.getHttpServer())
+    .post('/api/v1/auth/pin-login')
+    .set('Host', host(sub))
+    .set('Cookie', deviceCookie)
+    .send({ userId, pin })
+    .expect(200);
+  return res.body.accessToken as string;
+}

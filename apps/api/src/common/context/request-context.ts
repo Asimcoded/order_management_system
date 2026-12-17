@@ -27,6 +27,8 @@ export interface RequestContext {
   outletId?: string;
   /** Set for PIN sessions: the POS device's outlet, which the session can never leave */
   lockedOutletId?: string;
+  /** Set for PIN sessions: the POS device (register) signed in on */
+  deviceId?: string;
   /** Effective permissions for this user in this outlet, already limited to the café's plan */
   permissions?: ReadonlySet<string>;
   planFeatures?: ReadonlySet<string>;

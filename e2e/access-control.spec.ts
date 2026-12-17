@@ -50,13 +50,15 @@ test('owner creates a kitchen role and user who only sees the kitchen', async ({
   await page.getByRole('button', { name: 'Sign in' }).click();
 
   await expect(page).toHaveURL(/\/kitchen$/);
-  const nav = page.getByRole('navigation', { name: 'Main' });
-  await expect(nav.getByRole('link')).toHaveText(['Kitchen']);
+  // The kitchen display is full screen (no sidebar)
+  await expect(page.getByRole('heading', { name: 'Kitchen' })).toBeVisible();
 
   for (const path of ['/users', '/roles', '/settings/outlets', '/home']) {
     await page.goto(`${CAFE}${path}`);
     await expect(page.getByTestId('no-access')).toBeVisible();
   }
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  await expect(nav.getByRole('link')).toHaveText(['Kitchen']);
 });
 
 test('platform admin signs in on the admin address and sees the cafés', async ({ page }) => {

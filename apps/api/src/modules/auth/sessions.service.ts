@@ -19,6 +19,8 @@ export interface IssuedSession {
   userId: string;
   tenantId: string | null;
   outletId: string | null;
+  /** POS device of a PIN session */
+  deviceId: string | null;
   expiresAt: Date;
   refreshToken: string;
 }
@@ -76,6 +78,7 @@ export class SessionsService {
       userId: session.userId,
       tenantId: session.tenantId,
       outletId: session.outletId,
+      deviceId: session.deviceId,
       expiresAt: session.expiresAt,
       refreshToken: `${session.id}.0.${secret}`,
     };
@@ -130,6 +133,7 @@ export class SessionsService {
         userId: session.userId,
         tenantId: session.tenantId,
         outletId: session.outletId,
+        deviceId: session.deviceId,
         expiresAt: session.expiresAt,
         refreshToken: `${session.id}.${parsed.generation + 1}.${secret}`,
       };

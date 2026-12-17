@@ -18,12 +18,20 @@ const WHERE_SOLD: Record<MenuChannel, string> = {
 export class MenuPricingService {
   constructor(private readonly prisma: PrismaService) {}
 
+  /**
+   * `alreadySold`: for bills a POS made while offline — the sale has happened, so sold-out,
+   * hours, channel and archive are not checked again (sizes and add-on rules still are).
+   */
   async price(
     input: { outletId: string; channel: MenuChannel; lines: CartLineInput[] },
     at = new Date(),
+    options: { alreadySold?: boolean } = {},
   ): Promise<PricedLineDto[]> {
     const db = this.prisma.db;
-    const outlet = await db.outlet.findFirst({ where: { id: input.outletId, isActive: true } });
+    const live = !options.alreadySold;
+    const outlet = await db.outlet.findFirst({
+      where: { id: input.outletId, ...(live ? { isActive: true } : {}) },
+    });
     if (!outlet) throw new BadRequestException('Unknown outlet');
 
     const items = await db.menuItem.findMany({
@@ -50,14 +58,15 @@ export class MenuPricingService {
     return input.lines.map((line) => {
       const item = byId.get(line.menuItemId);
       if (!item) throw new BadRequestException('Unknown menu item');
-      if (item.archivedAt || item.category.archivedAt || !item.category.isActive) {
+      if (live && (item.archivedAt || item.category.archivedAt || !item.category.isActive)) {
         throw new ConflictException(`${item.name} is no longer on the menu`);
       }
-      if (!item.channels.includes(input.channel)) {
+      if (live && !item.channels.includes(input.channel)) {
         throw new ConflictException(`${item.name} isn’t sold ${WHERE_SOLD[input.channel]}`);
       }
-      if (isSoldOut(item, outlet.id)) throw new ConflictException(`${item.name} is sold out`);
-      for (const window of [item.category, item]) {
+      if (live && isSoldOut(item, outlet.id))
+        throw new ConflictException(`${item.name} is sold out`);
+      for (const window of live ? [item.category, item] : []) {
         if (!isOpenNow(window, at)) {
           throw new ConflictException(
             `${item.name} is only available ${scheduleText(window)} (IST)`,
@@ -70,7 +79,7 @@ export class MenuPricingService {
         if (!line.variantId) throw new BadRequestException(`Choose a size for ${item.name}`);
         variant = item.variants.find((v) => v.id === line.variantId);
         if (!variant) throw new BadRequestException(`That size isn’t available for ${item.name}`);
-        if (!variant.isAvailable)
+        if (live && !variant.isAvailable)
           throw new ConflictException(`${item.name} (${variant.name}) is sold out`);
       } else if (line.variantId) {
         throw new BadRequestException(`${item.name} doesn’t come in sizes`);
@@ -92,7 +101,7 @@ export class MenuPricingService {
           throw new BadRequestException(`Choose at most ${group.maxSelect} from ${group.name}`);
         }
         for (const m of picked) {
-          if (!m.isAvailable) throw new ConflictException(`${m.name} is sold out`);
+          if (live && !m.isAvailable) throw new ConflictException(`${m.name} is sold out`);
           modifiers.push({ id: m.id, name: m.name, pricePaise: m.pricePaise });
         }
       }

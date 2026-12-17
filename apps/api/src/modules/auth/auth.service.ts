@@ -158,12 +158,46 @@ export class AuthService {
     const device = await this.devices.requireByToken(deviceToken);
     await this.limiter.consume({ key: `pin:device:${device.id}`, limit: 30, windowSeconds: 60 });
 
+    const user = await this.verifyStaffPin(userId, pin, device.outletId, {
+      deviceId: device.id,
+      wrong: () => new UnauthorizedException(INVALID_PIN),
+    });
+    await this.prisma.db.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
+    await this.devices.touch(device.id);
+    const session = await this.sessions.create({
+      userId: user.id,
+      tenantId: user.tenantId,
+      kind: 'PIN',
+      ttlMs: PIN_SESSION_TTL_MS,
+      outletId: device.outletId,
+      deviceId: device.id,
+    });
+    await this.audit.recordQuietly({
+      action: 'auth.pin_login',
+      entity: 'user',
+      entityId: user.id,
+      userId: user.id,
+      after: { deviceId: device.id, outletId: device.outletId },
+    });
+    return this.signIn(session);
+  }
+
+  /**
+   * Checks a staff member's PIN for an outlet with the lockout rules (5 wrong → locked 15 minutes,
+   * TC-AUTH-09). Used for PIN sign-in and for a manager approving something on a POS.
+   */
+  async verifyStaffPin(
+    userId: string,
+    pin: string,
+    outletId: string,
+    options: { deviceId?: string; wrong: () => Error },
+  ): Promise<{ id: string; tenantId: string | null }> {
     const user = await this.prisma.db.user.findFirst({
       where: {
         id: userId,
         status: 'ACTIVE',
         pinHash: { not: null },
-        roles: { some: { OR: [{ outletId: null }, { outletId: device.outletId }] } },
+        roles: { some: { OR: [{ outletId: null }, { outletId }] } },
       },
       select: {
         id: true,
@@ -175,7 +209,7 @@ export class AuthService {
     });
     if (!user) {
       await burnPasswordCheck(pin);
-      throw new UnauthorizedException(INVALID_PIN);
+      throw options.wrong();
     }
     if (user.pinLockedUntil && user.pinLockedUntil > new Date()) {
       throw new HttpException(
@@ -203,33 +237,18 @@ export class AuthService {
           entity: 'user',
           entityId: user.id,
           userId: user.id,
-          after: { deviceId: device.id, outletId: device.outletId },
+          after: { deviceId: options.deviceId ?? null, outletId },
         });
       }
-      throw new UnauthorizedException(INVALID_PIN);
+      throw options.wrong();
     }
-
-    await this.prisma.db.user.update({
-      where: { id: user.id },
-      data: { failedPinAttempts: 0, pinLockedUntil: null, lastLoginAt: new Date() },
-    });
-    await this.devices.touch(device.id);
-    const session = await this.sessions.create({
-      userId: user.id,
-      tenantId: user.tenantId,
-      kind: 'PIN',
-      ttlMs: PIN_SESSION_TTL_MS,
-      outletId: device.outletId,
-      deviceId: device.id,
-    });
-    await this.audit.recordQuietly({
-      action: 'auth.pin_login',
-      entity: 'user',
-      entityId: user.id,
-      userId: user.id,
-      after: { deviceId: device.id, outletId: device.outletId },
-    });
-    return this.signIn(session);
+    if (user.failedPinAttempts > 0 || user.pinLockedUntil) {
+      await this.prisma.db.user.update({
+        where: { id: user.id },
+        data: { failedPinAttempts: 0, pinLockedUntil: null },
+      });
+    }
+    return { id: user.id, tenantId: user.tenantId };
   }
 
   // -------------------------------------------------------------------------
@@ -399,6 +418,7 @@ export class AuthService {
         sid: session.id,
         tid: session.tenantId,
         ...(session.outletId ? { oid: session.outletId } : {}),
+        ...(session.deviceId ? { did: session.deviceId } : {}),
       }),
       expiresIn: ACCESS_TOKEN_TTL_SECONDS,
       session,

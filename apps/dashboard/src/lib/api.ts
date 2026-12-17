@@ -34,6 +34,11 @@ export function setAccessToken(token: string | null): void {
   accessToken = token;
 }
 
+/** For the live-updates socket, which sends the token when it (re)connects. */
+export function getAccessToken(): string | null {
+  return accessToken;
+}
+
 export function setOutletHeader(outletId: string | null): void {
   currentOutletId = outletId;
 }
@@ -124,6 +129,11 @@ export const patch = <T>(path: string, body: unknown) =>
 export const put = <T>(path: string, body: unknown) =>
   api<T>(path, { method: 'PUT', body: JSON.stringify(body) });
 export const del = <T = void>(path: string) => api<T>(path, { method: 'DELETE' });
+
+/** The request never reached the server (offline, DNS, server down). */
+export function isNetworkError(error: unknown): boolean {
+  return error instanceof TypeError;
+}
 
 /** A readable message for any error thrown by the client. */
 export function errorMessage(error: unknown): string {

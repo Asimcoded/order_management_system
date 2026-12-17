@@ -56,6 +56,65 @@ enum MenuChannel {
   TABLE
 }
 
+enum OrderStatus {
+  PENDING_PAYMENT
+  PLACED
+  ACCEPTED
+  PREPARING
+  READY
+  COMPLETED
+  CANCELLED
+  REFUNDED
+}
+
+enum OrderType {
+  DINE_IN
+  TAKEAWAY
+}
+
+enum PaymentStatus {
+  UNPAID
+  PARTIALLY_PAID
+  PAID
+  PARTIALLY_REFUNDED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  CASH
+  UPI
+  CARD
+  /// Payment gateway (Phase 5)
+  ONLINE
+}
+
+enum PaymentKind {
+  PAYMENT
+  REFUND
+}
+
+/// Tax Invoice (regular GST) / Bill of Supply (composition) / plain bill (unregistered)
+enum DocType {
+  TAX_INVOICE
+  BILL_OF_SUPPLY
+  BILL
+}
+
+enum InvoiceStatus {
+  ISSUED
+  CANCELLED
+}
+
+enum InvoiceSeriesKind {
+  INVOICE
+  CREDIT_NOTE
+}
+
+enum CashMovementType {
+  IN
+  OUT
+}
+
 enum SessionKind {
   /// Email + password (dashboard, back office)
   PASSWORD
@@ -151,6 +210,19 @@ model Tenant {
   outletMenuOverrides OutletMenuOverride[]
   diningTables        DiningTable[]
 
+  orders             Order[]
+  orderItems         OrderItem[]
+  orderItemModifiers OrderItemModifier[]
+  orderStatusHistory OrderStatusHistory[]
+  orderCounters      OrderCounter[]
+  payments           Payment[]
+  shifts             Shift[]
+  shiftCashMovements ShiftCashMovement[]
+  invoiceSeries      InvoiceSeries[]
+  invoices           Invoice[]
+  invoiceLines       InvoiceLine[]
+  creditNotes        CreditNote[]
+
   @@map("tenants")
 }
 
@@ -190,6 +262,10 @@ model Outlet {
   posDevices    PosDevice[]
   menuOverrides OutletMenuOverride[]
   diningTables  DiningTable[]
+  orders        Order[]
+  shifts        Shift[]
+  invoiceSeries InvoiceSeries[]
+  invoices      Invoice[]
 
   @@unique([tenantId, slug])
   @@unique([tenantId, invoicePrefix])
@@ -227,17 +303,19 @@ model User {
 }
 
 model Role {
-  id          String   @id @default(uuid(7)) @db.Uuid
+  id            String   @id @default(uuid(7)) @db.Uuid
   /// NULL = platform role
-  tenantId    String?  @map("tenant_id") @db.Uuid
+  tenantId      String?  @map("tenant_id") @db.Uuid
   /// Template code (owner, manager, ...) when created from a template
-  code        String?
-  name        String
-  description String?
+  code          String?
+  name          String
+  description   String?
   /// System roles (Owner, Platform Super Admin) cannot be deleted, renamed or stripped
-  isSystem    Boolean  @default(false) @map("is_system")
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  isSystem      Boolean  @default(false) @map("is_system")
+  /// Largest bill discount this role may give (basis points); NULL = no limit (TASKS P3-09)
+  maxDiscountBp Int?     @map("max_discount_bp")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   tenant      Tenant?          @relation(fields: [tenantId], references: [id])
   permissions RolePermission[]
@@ -358,15 +436,19 @@ model PosDevice {
   tenantId    String    @map("tenant_id") @db.Uuid
   outletId    String    @map("outlet_id") @db.Uuid
   name        String
+  /// Short register code (T1, T2 …), part of its offline bill numbers: MG1T1/2627/00012
+  code        String
   tokenHash   String    @unique @map("token_hash")
   createdById String?   @map("created_by_id") @db.Uuid
   lastSeenAt  DateTime? @map("last_seen_at") @db.Timestamptz(3)
   revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(3)
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  tenant Tenant @relation(fields: [tenantId], references: [id])
-  outlet Outlet @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  tenant Tenant  @relation(fields: [tenantId], references: [id])
+  outlet Outlet  @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  shifts Shift[]
 
+  @@unique([outletId, code])
   @@index([tenantId])
   @@map("pos_devices")
 }
@@ -562,10 +644,363 @@ model DiningTable {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant Tenant @relation(fields: [tenantId], references: [id])
-  outlet Outlet @relation(fields: [outletId], references: [id])
+  tenant Tenant  @relation(fields: [tenantId], references: [id])
+  outlet Outlet  @relation(fields: [outletId], references: [id])
+  orders Order[]
 
   @@unique([outletId, name])
   @@index([tenantId])
   @@map("tables")
+}
+
+// ---------------------------------------------------------------------------
+// Orders, payments, shifts and GST billing (Phase 3). Money is integer paise.
+// Orders keep their own copy of names, prices and tax rates, so menu changes never alter a bill.
+// Invoices are immutable once issued (database trigger); a cancelled invoice keeps its number.
+// ---------------------------------------------------------------------------
+
+model Order {
+  id                   String        @id @default(uuid(7)) @db.Uuid
+  tenantId             String        @map("tenant_id") @db.Uuid
+  outletId             String        @map("outlet_id") @db.Uuid
+  /// Order number shown to people, per outlet per business day (IST): #1, #2 …
+  number               Int
+  businessDate         DateTime      @map("business_date") @db.Date
+  channel              MenuChannel
+  type                 OrderType
+  status               OrderStatus
+  paymentStatus        PaymentStatus @default(UNPAID) @map("payment_status")
+  tableId              String?       @map("table_id") @db.Uuid
+  tableName            String?       @map("table_name")
+  customerName         String?       @map("customer_name")
+  customerPhone        String?       @map("customer_phone")
+  /// When the customer agreed to us keeping their phone number (DPDP Act)
+  customerConsentAt    DateTime?     @map("customer_consent_at") @db.Timestamptz(3)
+  notes                String?
+  docType              DocType       @map("doc_type")
+  pricesIncludeTax     Boolean       @map("prices_include_tax")
+  subtotalPaise        Int           @map("subtotal_paise")
+  /// PERCENT (value in basis points) or FLAT (value in paise)
+  discountType         String?       @map("discount_type")
+  discountValue        Int?          @map("discount_value")
+  discountReason       String?       @map("discount_reason")
+  discountPaise        Int           @default(0) @map("discount_paise")
+  /// Manager who approved a discount above the cashier's limit with their PIN
+  discountApprovedById String?       @map("discount_approved_by_id") @db.Uuid
+  serviceChargeBp      Int           @default(0) @map("service_charge_bp")
+  serviceChargePaise   Int           @default(0) @map("service_charge_paise")
+  taxablePaise         Int           @map("taxable_paise")
+  cgstPaise            Int           @map("cgst_paise")
+  sgstPaise            Int           @map("sgst_paise")
+  igstPaise            Int           @map("igst_paise")
+  roundOffPaise        Int           @map("round_off_paise")
+  totalPaise           Int           @map("total_paise")
+  /// Taxable value and tax per GST rate
+  taxSummary           Json          @map("tax_summary")
+  paidPaise            Int           @default(0) @map("paid_paise")
+  refundedPaise        Int           @default(0) @map("refunded_paise")
+  idempotencyKey       String?       @map("idempotency_key")
+  placedById           String?       @map("placed_by_id") @db.Uuid
+  deviceId             String?       @map("device_id") @db.Uuid
+  /// Made on a POS while it was offline and synced later (TASKS P3-14)
+  offline              Boolean       @default(false)
+  offlineCreatedAt     DateTime?     @map("offline_created_at") @db.Timestamptz(3)
+  /// Something about an offline bill a manager should check (price changed meanwhile, …)
+  syncConflict         String?       @map("sync_conflict")
+  cancelReason         String?       @map("cancel_reason")
+  statusChangedAt      DateTime      @default(now()) @map("status_changed_at") @db.Timestamptz(3)
+  createdAt            DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant      Tenant               @relation(fields: [tenantId], references: [id])
+  outlet      Outlet               @relation(fields: [outletId], references: [id])
+  table       DiningTable?         @relation(fields: [tableId], references: [id])
+  items       OrderItem[]
+  history     OrderStatusHistory[]
+  payments    Payment[]
+  invoice     Invoice?
+  creditNotes CreditNote[]
+
+  @@unique([tenantId, idempotencyKey])
+  @@unique([outletId, businessDate, number])
+  @@index([tenantId])
+  @@index([outletId, createdAt])
+  @@index([outletId, status])
+  @@map("orders")
+}
+
+model OrderItem {
+  id             String  @id @default(uuid(7)) @db.Uuid
+  tenantId       String  @map("tenant_id") @db.Uuid
+  orderId        String  @map("order_id") @db.Uuid
+  /// Plain ids (menu rows are archived, never deleted)
+  menuItemId     String  @map("menu_item_id") @db.Uuid
+  variantId      String? @map("variant_id") @db.Uuid
+  name           String
+  quantity       Int
+  /// One unit with its size and add-ons, as charged
+  unitPricePaise Int     @map("unit_price_paise")
+  grossPaise     Int     @map("gross_paise")
+  discountPaise  Int     @map("discount_paise")
+  taxablePaise   Int     @map("taxable_paise")
+  taxRateBp      Int     @map("tax_rate_bp")
+  sacHsnCode     String  @map("sac_hsn_code")
+  cgstPaise      Int     @map("cgst_paise")
+  sgstPaise      Int     @map("sgst_paise")
+  igstPaise      Int     @map("igst_paise")
+  totalPaise     Int     @map("total_paise")
+  notes          String?
+  sortOrder      Int     @map("sort_order")
+
+  tenant    Tenant              @relation(fields: [tenantId], references: [id])
+  order     Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  modifiers OrderItemModifier[]
+
+  @@index([tenantId])
+  @@index([orderId])
+  @@map("order_items")
+}
+
+model OrderItemModifier {
+  id          String  @id @default(uuid(7)) @db.Uuid
+  tenantId    String  @map("tenant_id") @db.Uuid
+  orderItemId String  @map("order_item_id") @db.Uuid
+  modifierId  String? @map("modifier_id") @db.Uuid
+  name        String
+  pricePaise  Int     @map("price_paise")
+
+  tenant    Tenant    @relation(fields: [tenantId], references: [id])
+  orderItem OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([orderItemId])
+  @@map("order_item_modifiers")
+}
+
+model OrderStatusHistory {
+  id         String       @id @default(uuid(7)) @db.Uuid
+  tenantId   String       @map("tenant_id") @db.Uuid
+  orderId    String       @map("order_id") @db.Uuid
+  fromStatus OrderStatus? @map("from_status")
+  toStatus   OrderStatus  @map("to_status")
+  /// NULL = the system (payment webhook, auto-accept)
+  userId     String?      @map("user_id") @db.Uuid
+  reason     String?
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  order  Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([orderId])
+  @@map("order_status_history")
+}
+
+/// Daily order numbers per outlet; incremented under a row lock
+model OrderCounter {
+  tenantId     String   @map("tenant_id") @db.Uuid
+  outletId     String   @map("outlet_id") @db.Uuid
+  businessDate DateTime @map("business_date") @db.Date
+  lastNumber   Int      @map("last_number")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@id([outletId, businessDate])
+  @@index([tenantId])
+  @@map("order_counters")
+}
+
+model Payment {
+  id            String        @id @default(uuid(7)) @db.Uuid
+  tenantId      String        @map("tenant_id") @db.Uuid
+  outletId      String        @map("outlet_id") @db.Uuid
+  orderId       String        @map("order_id") @db.Uuid
+  kind          PaymentKind   @default(PAYMENT)
+  method        PaymentMethod
+  amountPaise   Int           @map("amount_paise")
+  /// Cash handed over and change given back (cash only)
+  tenderedPaise Int?          @map("tendered_paise")
+  changePaise   Int?          @map("change_paise")
+  /// UPI reference / card slip / gateway id
+  reference     String?
+  shiftId       String?       @map("shift_id") @db.Uuid
+  deviceId      String?       @map("device_id") @db.Uuid
+  userId        String?       @map("user_id") @db.Uuid
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  order  Order  @relation(fields: [orderId], references: [id])
+  shift  Shift? @relation(fields: [shiftId], references: [id])
+
+  @@index([tenantId])
+  @@index([orderId])
+  @@index([shiftId])
+  @@map("payments")
+}
+
+/// A cash drawer session on one POS device. One open shift per device (partial unique index).
+model Shift {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  tenantId          String    @map("tenant_id") @db.Uuid
+  outletId          String    @map("outlet_id") @db.Uuid
+  deviceId          String    @map("device_id") @db.Uuid
+  openedById        String?   @map("opened_by_id") @db.Uuid
+  openedAt          DateTime  @default(now()) @map("opened_at") @db.Timestamptz(3)
+  openingCashPaise  Int       @map("opening_cash_paise")
+  closedById        String?   @map("closed_by_id") @db.Uuid
+  closedAt          DateTime? @map("closed_at") @db.Timestamptz(3)
+  countedCashPaise  Int?      @map("counted_cash_paise")
+  expectedCashPaise Int?      @map("expected_cash_paise")
+  /// counted − expected (negative = short)
+  differencePaise   Int?      @map("difference_paise")
+  note              String?
+
+  tenant    Tenant              @relation(fields: [tenantId], references: [id])
+  outlet    Outlet              @relation(fields: [outletId], references: [id])
+  device    PosDevice           @relation(fields: [deviceId], references: [id])
+  movements ShiftCashMovement[]
+  payments  Payment[]
+
+  @@index([tenantId])
+  @@index([outletId, openedAt])
+  @@map("shifts")
+}
+
+model ShiftCashMovement {
+  id          String           @id @default(uuid(7)) @db.Uuid
+  tenantId    String           @map("tenant_id") @db.Uuid
+  shiftId     String           @map("shift_id") @db.Uuid
+  type        CashMovementType
+  amountPaise Int              @map("amount_paise")
+  reason      String
+  userId      String?          @map("user_id") @db.Uuid
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  shift  Shift  @relation(fields: [shiftId], references: [id])
+
+  @@index([tenantId])
+  @@index([shiftId])
+  @@map("shift_cash_movements")
+}
+
+/// Gap-free numbering: last_number is incremented inside the invoice's own transaction,
+/// so the row stays locked until commit and a rollback gives the number back (TC-INV-02/03).
+model InvoiceSeries {
+  id            String            @id @default(uuid(7)) @db.Uuid
+  tenantId      String            @map("tenant_id") @db.Uuid
+  outletId      String            @map("outlet_id") @db.Uuid
+  kind          InvoiceSeriesKind
+  /// "26-27"
+  financialYear String            @map("financial_year")
+  lastNumber    Int               @map("last_number")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  outlet Outlet @relation(fields: [outletId], references: [id])
+
+  @@unique([outletId, kind, financialYear])
+  @@index([tenantId])
+  @@map("invoice_series")
+}
+
+model Invoice {
+  id                 String        @id @default(uuid(7)) @db.Uuid
+  tenantId           String        @map("tenant_id") @db.Uuid
+  outletId           String        @map("outlet_id") @db.Uuid
+  orderId            String        @unique @map("order_id") @db.Uuid
+  /// MG1/26-27/000123, or MG1T1/2627/00012 for a bill made offline
+  number             String
+  financialYear      String        @map("financial_year")
+  sequence           Int
+  docType            DocType       @map("doc_type")
+  offline            Boolean       @default(false)
+  deviceId           String?       @map("device_id") @db.Uuid
+  /// Seller details as printed (legal name, address, GSTIN, FSSAI, state)
+  seller             Json
+  buyerName          String?       @map("buyer_name")
+  buyerGstin         String?       @map("buyer_gstin") @db.Char(15)
+  /// State code
+  placeOfSupply      String        @map("place_of_supply") @db.Char(2)
+  subtotalPaise      Int           @map("subtotal_paise")
+  discountPaise      Int           @map("discount_paise")
+  serviceChargePaise Int           @map("service_charge_paise")
+  taxablePaise       Int           @map("taxable_paise")
+  cgstPaise          Int           @map("cgst_paise")
+  sgstPaise          Int           @map("sgst_paise")
+  igstPaise          Int           @map("igst_paise")
+  roundOffPaise      Int           @map("round_off_paise")
+  totalPaise         Int           @map("total_paise")
+  taxSummary         Json          @map("tax_summary")
+  status             InvoiceStatus @default(ISSUED)
+  issuedAt           DateTime      @map("issued_at") @db.Timestamptz(3)
+  cancelledAt        DateTime?     @map("cancelled_at") @db.Timestamptz(3)
+  cancelReason       String?       @map("cancel_reason")
+  printCount         Int           @default(0) @map("print_count")
+
+  tenant      Tenant        @relation(fields: [tenantId], references: [id])
+  outlet      Outlet        @relation(fields: [outletId], references: [id])
+  order       Order         @relation(fields: [orderId], references: [id])
+  lines       InvoiceLine[]
+  creditNotes CreditNote[]
+
+  @@unique([outletId, number])
+  @@index([tenantId])
+  @@index([outletId, issuedAt])
+  @@map("invoices")
+}
+
+model InvoiceLine {
+  id             String @id @default(uuid(7)) @db.Uuid
+  tenantId       String @map("tenant_id") @db.Uuid
+  invoiceId      String @map("invoice_id") @db.Uuid
+  description    String
+  sacHsnCode     String @map("sac_hsn_code")
+  quantity       Int
+  unitPricePaise Int    @map("unit_price_paise")
+  discountPaise  Int    @map("discount_paise")
+  taxablePaise   Int    @map("taxable_paise")
+  taxRateBp      Int    @map("tax_rate_bp")
+  cgstPaise      Int    @map("cgst_paise")
+  sgstPaise      Int    @map("sgst_paise")
+  igstPaise      Int    @map("igst_paise")
+  totalPaise     Int    @map("total_paise")
+  sortOrder      Int    @map("sort_order")
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id])
+  invoice Invoice @relation(fields: [invoiceId], references: [id])
+
+  @@index([tenantId])
+  @@index([invoiceId])
+  @@map("invoice_lines")
+}
+
+/// Refund after invoicing, in its own series (MG1/26-27/C00001). Immutable.
+model CreditNote {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  outletId      String   @map("outlet_id") @db.Uuid
+  invoiceId     String   @map("invoice_id") @db.Uuid
+  orderId       String   @map("order_id") @db.Uuid
+  number        String
+  financialYear String   @map("financial_year")
+  sequence      Int
+  reason        String
+  taxablePaise  Int      @map("taxable_paise")
+  cgstPaise     Int      @map("cgst_paise")
+  sgstPaise     Int      @map("sgst_paise")
+  igstPaise     Int      @map("igst_paise")
+  totalPaise    Int      @map("total_paise")
+  /// Taxable value and tax per GST rate
+  breakup       Json
+  createdById   String?  @map("created_by_id") @db.Uuid
+  issuedAt      DateTime @default(now()) @map("issued_at") @db.Timestamptz(3)
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id])
+  invoice Invoice @relation(fields: [invoiceId], references: [id])
+  order   Order   @relation(fields: [orderId], references: [id])
+
+  @@unique([outletId, number])
+  @@index([tenantId])
+  @@index([invoiceId])
+  @@map("credit_notes")
 }

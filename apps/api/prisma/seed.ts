@@ -90,6 +90,7 @@ async function upsertRole(tenantId: string | null, template: RoleTemplate) {
         name: template.name,
         description: template.description,
         isSystem: template.isSystem,
+        maxDiscountBp: template.maxDiscountBp ?? null,
       },
     }));
 

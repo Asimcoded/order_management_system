@@ -14,6 +14,8 @@ export interface AccessClaims {
   tid: string | null;
   /** outlet a PIN session is locked to */
   oid?: string;
+  /** POS device (register) of a PIN session: shifts and counter payments belong to it */
+  did?: string;
 }
 
 /**
@@ -51,6 +53,7 @@ export class AccessTokenService {
         sid: claims.sid,
         tid,
         oid: typeof claims.oid === 'string' ? claims.oid : undefined,
+        did: typeof claims.did === 'string' ? claims.did : undefined,
       };
     } catch {
       return null;

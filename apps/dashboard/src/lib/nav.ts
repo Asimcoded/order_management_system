@@ -8,7 +8,10 @@ export interface NavItem {
 
 const CAFE_NAV: NavItem[] = [
   { href: '/home', label: 'Home', permission: 'dashboard.view' },
+  { href: '/pos', label: 'POS', permission: 'pos.access' },
+  { href: '/orders', label: 'Orders', permission: 'orders.view' },
   { href: '/kitchen', label: 'Kitchen', permission: 'kitchen.view' },
+  { href: '/shifts', label: 'Shifts', permission: 'reports.staff' },
   { href: '/menu', label: 'Menu', permission: 'menu.view' },
   { href: '/users', label: 'Staff', permission: 'users.view' },
   { href: '/roles', label: 'Roles & permissions', permission: 'roles.view' },
@@ -42,10 +45,19 @@ export function homeFor(me: MeDto): string {
   return navFor(me)[0]?.href ?? '/no-access';
 }
 
+/** Full-screen pages (POS, kitchen display): no sidebar, they have their own top bar */
+export const FULL_SCREEN = ['/pos', '/kitchen'];
+
 /** Pages shared by both levels need a different permission on each. */
 export function realmPermission(
   me: MeDto | null,
   rule: { tenant: string; platform: string },
 ): string {
   return me?.user.isPlatform ? rule.platform : rule.tenant;
+}
+
+/** Where "back" goes from a full-screen page: the first ordinary page the user can open */
+export function backHref(me: MeDto | null): string | null {
+  if (!me) return null;
+  return navFor(me).find((item) => !FULL_SCREEN.includes(item.href))?.href ?? null;
 }

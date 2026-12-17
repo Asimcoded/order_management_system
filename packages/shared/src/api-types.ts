@@ -57,6 +57,8 @@ export interface RoleDto {
   description: string | null;
   isSystem: boolean;
   permissions: string[];
+  /** Largest bill discount without a manager (basis points); null = no limit */
+  maxDiscountBp: number | null;
   userCount: number;
 }
 
@@ -108,6 +110,8 @@ export interface OutletDto {
 export interface PosDeviceDto {
   id: string;
   name: string;
+  /** Register code (T1, T2 …), printed in offline bill numbers */
+  code: string;
   outletId: string;
   outletName: string;
   lastSeenAt: string | null;

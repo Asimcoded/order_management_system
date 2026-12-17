@@ -82,6 +82,8 @@ export const roleSchema = z.object({
   name: trimmed(60),
   description: optionalText(200),
   permissions: z.array(permissionKeySchema).max(500),
+  /** Largest bill discount without a manager (basis points, 1000 = 10%); null = no limit */
+  maxDiscountBp: z.number().int().min(0).max(10_000).nullable().optional(),
 });
 export type RoleInput = z.infer<typeof roleSchema>;
 export const updateRoleSchema = roleSchema.partial();

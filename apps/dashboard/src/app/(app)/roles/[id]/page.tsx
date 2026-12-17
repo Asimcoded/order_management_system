@@ -59,6 +59,10 @@ function RoleEditor({ initial }: { initial?: RoleDto }) {
   const [name, setName] = useState(initial?.name ?? '');
   const [description, setDescription] = useState(initial?.description ?? '');
   const [selected, setSelected] = useState<Set<string>>(new Set(initial?.permissions ?? []));
+  /** Discount limit in percent as typed ("" = no limit) */
+  const [discountLimit, setDiscountLimit] = useState(
+    initial?.maxDiscountBp == null ? '' : String(initial.maxDiscountBp / 100),
+  );
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -83,7 +87,17 @@ function RoleEditor({ initial }: { initial?: RoleDto }) {
     setSaving(true);
     setError(null);
     try {
-      const body = { name, description: description || undefined, permissions: [...selected] };
+      const limit = discountLimit.trim();
+      const percent = Number(limit);
+      if (limit && (!Number.isFinite(percent) || percent < 0 || percent > 100)) {
+        throw new Error('The discount limit must be between 0 and 100%');
+      }
+      const body = {
+        name,
+        description: description || undefined,
+        permissions: [...selected],
+        ...(me?.user.isPlatform ? {} : { maxDiscountBp: limit ? Math.round(percent * 100) : null }),
+      };
       const saved = isNew
         ? await post<RoleDto>('/roles', body)
         : await patch<RoleDto>(`/roles/${id}`, body);
@@ -154,6 +168,22 @@ function RoleEditor({ initial }: { initial?: RoleDto }) {
               onChange={(e) => setDescription(e.target.value)}
             />
           </Field>
+          {!me?.user.isPlatform && selected.has('orders.apply_discount') && (
+            <Field
+              label="Largest discount without a manager (%)"
+              htmlFor="role-discount"
+              hint="Bigger discounts need a manager’s PIN at the counter. Leave empty for no limit."
+            >
+              <Input
+                id="role-discount"
+                inputMode="decimal"
+                value={discountLimit}
+                disabled={locked}
+                placeholder="No limit"
+                onChange={(e) => setDiscountLimit(e.target.value)}
+              />
+            </Field>
+          )}
         </CardContent>
       </Card>
 

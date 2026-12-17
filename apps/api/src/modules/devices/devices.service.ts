@@ -29,11 +29,17 @@ export class DevicesService {
     });
     if (!outlet) throw new NotFoundException('Outlet not found');
     const token = randomToken();
+    const taken = await this.prisma.db.posDevice.findMany({
+      where: { outletId: outlet.id },
+      select: { code: true },
+    });
+    const code = nextDeviceCode(new Set(taken.map((d) => d.code)));
     const device = await this.prisma.db.posDevice.create({
       data: {
         tenantId: requestContext.require().tenantId!,
         outletId: outlet.id,
         name: input.name,
+        code,
         tokenHash: sha256(token),
         createdById: requestContext.get()?.userId ?? null,
       },
@@ -42,7 +48,7 @@ export class DevicesService {
       action: 'device.register',
       entity: 'pos_device',
       entityId: device.id,
-      after: { name: device.name, outletId: outlet.id },
+      after: { name: device.name, code, outletId: outlet.id },
     });
     return { device: this.toDto({ ...device, outlet }), token };
   }
@@ -86,6 +92,7 @@ export class DevicesService {
   private toDto(d: {
     id: string;
     name: string;
+    code: string;
     outletId: string;
     outlet: { name: string };
     lastSeenAt: Date | null;
@@ -95,6 +102,7 @@ export class DevicesService {
     return {
       id: d.id,
       name: d.name,
+      code: d.code,
       outletId: d.outletId,
       outletName: d.outlet.name,
       lastSeenAt: d.lastSeenAt?.toISOString() ?? null,
@@ -106,3 +114,15 @@ export class DevicesService {
 
 export const DEVICE_NOT_REGISTERED =
   'This device is not registered as a POS for this café. Ask a manager to register it.';
+
+/** Register codes T1…T9, then U1…Z9 and A1…S9: two characters, so offline bill numbers fit in 16. */
+export function nextDeviceCode(taken: ReadonlySet<string>): string {
+  const letters = 'TUVWXYZABCDEFGHJKLMNPQRS';
+  for (const letter of letters) {
+    for (let digit = 1; digit <= 9; digit++) {
+      const code = `${letter}${digit}`;
+      if (!taken.has(code)) return code;
+    }
+  }
+  throw new Error('This outlet has too many POS devices');
+}

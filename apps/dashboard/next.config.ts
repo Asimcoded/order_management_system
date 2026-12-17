@@ -15,6 +15,8 @@ const nextConfig: NextConfig = {
   // @brewops/ui ships TypeScript source
   transpilePackages: ['@brewops/ui'],
   turbopack: { root: repoRoot },
+  // Socket.IO's path ends with a slash (/api/socket.io/); Next would 308-redirect it away
+  skipTrailingSlashRedirect: true,
   /**
    * The dashboard always calls the API on its own origin: /api/v1/...
    * In production Caddy sends /api to the API before requests reach Next.js.
@@ -23,7 +25,11 @@ const nextConfig: NextConfig = {
    */
   async rewrites() {
     const api = process.env.API_INTERNAL_URL ?? 'http://localhost:4000';
-    return [{ source: '/api/:path*', destination: `${api}/api/:path*` }];
+    return [
+      // Live updates (Socket.IO long-polling; its path keeps the trailing slash)
+      { source: '/api/socket.io/', destination: `${api}/api/socket.io/` },
+      { source: '/api/:path*', destination: `${api}/api/:path*` },
+    ];
   },
 };
 

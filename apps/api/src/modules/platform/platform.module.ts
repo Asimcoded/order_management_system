@@ -159,6 +159,7 @@ export class PlatformService {
           name: template.name,
           description: template.description,
           isSystem: template.isSystem,
+          maxDiscountBp: template.maxDiscountBp ?? null,
         },
       });
       // The Owner gets every active café permission (custom ones too)

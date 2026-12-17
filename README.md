@@ -123,6 +123,16 @@ Rules when writing code:
 - **Production storage:** set `S3_*` for AWS S3 (Mumbai) or Cloudflare R2, allow `PUT` from the café domains in the bucket's CORS rules, and add a lifecycle rule deleting `uploads/` after 1 day (abandoned uploads). Put a CDN in front and set `MEDIA_PUBLIC_URL`.
 - **Tables** get random 8-character codes; their QR codes link to `{café website}/{outlet}/t/{code}` (`WEB_URL_TEMPLATE`). _Tables & QR_ prints an A4 sheet; _New code_ retires a printed code.
 
+## Counter, kitchen and bills
+
+- **Set up a register:** _POS devices_ → register the counter's browser. Staff then sign in there with their PIN (_PIN pad_) and open a shift with the cash in the drawer. Payments are only taken on a register with an open shift.
+- **POS** (`/pos`): tap items (size and add-ons in a pop-up), takeaway or a table, customer name/phone (with consent), notes, hold/recall, discount (a manager's PIN above the role's limit), then cash (keypad, quick amounts, change), UPI, card, split, or pay later for dine-in. Prices and GST are always worked out again by the API; the cart uses the same engine (`packages/shared/src/billing.ts`).
+- **Kitchen** (`/kitchen`) and **Orders** (`/orders`) update live over Socket.IO. Orders → an order: settle, cancel (invoice kept as cancelled), refund (credit note), reprint (marked DUPLICATE).
+- **Bills:** a Tax Invoice, Bill of Supply (composition) or plain Bill, from the outlet's GST registration, numbered without gaps per outlet and financial year. Issued invoices can't be changed, even in the database.
+- **Offline:** if the network drops, the register keeps taking cash with its own bill series and sends the bills when it's back (each exactly once). Keep the POS tab open: a reload needs the network.
+- **Printing:** _Printer_ on the POS. Browser printing works with any printer; for silent thermal printing with a cash drawer, install [QZ Tray](https://qz.io) on the counter PC and choose it there.
+- **Shifts** (`/shifts`): expected vs counted cash and totals per payment method for each shift.
+
 ## Notes
 
 - Local S3 storage is SeaweedFS (`docker/seaweedfs/s3.json` holds the local-only keys): the MinIO image is no longer published on Docker Hub.

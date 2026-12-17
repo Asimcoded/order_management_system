@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, type ReactNode } from 'react';
 import { Spinner } from '@/components/no-access';
 import { useAuth } from '@/lib/auth';
-import { navFor } from '@/lib/nav';
+import { FULL_SCREEN, navFor } from '@/lib/nav';
 
 /** Signed-in shell: permission-aware navigation, outlet switcher and sign-out (TASKS P1-14). */
 export default function AppLayout({ children }: { children: ReactNode }) {
@@ -19,6 +19,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   }, [status, router]);
 
   if (status !== 'signedIn' || !me) return <Spinner />;
+  if (FULL_SCREEN.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
+    return <main className="min-h-dvh">{children}</main>;
+  }
   const nav = navFor(me);
 
   return (

@@ -181,6 +181,8 @@ export interface RoleTemplate {
   /** System roles cannot be deleted, renamed or stripped. */
   isSystem: boolean;
   permissions: readonly PermissionKey[];
+  /** Largest bill discount (basis points) without a manager; undefined = no limit */
+  maxDiscountBp?: number;
 }
 
 const allTenant = TENANT_PERMISSION_KEYS;
@@ -206,6 +208,7 @@ export const CAFE_ROLE_TEMPLATES: readonly RoleTemplate[] = [
     name: 'Manager',
     description: 'Runs the outlet: orders, menu, stock, staff and reports',
     isSystem: false,
+    maxDiscountBp: 2500,
     permissions: [
       'dashboard.view',
       'orders.view',
@@ -259,12 +262,14 @@ export const CAFE_ROLE_TEMPLATES: readonly RoleTemplate[] = [
     name: 'Cashier',
     description: 'Takes orders and payments at the counter',
     isSystem: false,
+    maxDiscountBp: 1000,
     permissions: [
       'pos.access',
       'pos.open_shift',
       'pos.close_shift',
       'orders.view',
       'orders.create',
+      'orders.apply_discount',
       'payments.collect_cash',
       'payments.collect_online',
       'tracker.verify_pickup',

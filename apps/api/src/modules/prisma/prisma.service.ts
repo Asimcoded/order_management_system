@@ -89,7 +89,11 @@ export class PrismaService implements OnModuleDestroy {
    */
   async transaction<T>(
     fn: (tx: TransactionClient) => Promise<T>,
-    options?: { timeout?: number; isolationLevel?: Prisma.TransactionIsolationLevel },
+    options?: {
+      timeout?: number;
+      maxWait?: number;
+      isolationLevel?: Prisma.TransactionIsolationLevel;
+    },
   ): Promise<T> {
     const ctx = requestContext.get();
     return this.db.$transaction(async (tx) => {

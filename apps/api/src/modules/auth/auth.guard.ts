@@ -39,6 +39,8 @@ export class AuthGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
+    // Socket.IO checks its own token on connect and each subscription (RealtimeGateway).
+    if (context.getType() !== 'http') return true;
     const targets = [context.getHandler(), context.getClass()];
     const rule = this.reflector.getAllAndOverride<AccessRule | undefined>(ACCESS_KEY, targets);
     if (!rule) throw new ForbiddenException('This endpoint has no access rule');
@@ -75,6 +77,7 @@ export class AuthGuard implements CanActivate {
         throw new ForbiddenException('This POS session can only be used in its own outlet');
       }
       ctx.lockedOutletId = claims.oid;
+      ctx.deviceId = claims.did;
     }
     ctx.outletId = isPlatformUser ? undefined : (claims.oid ?? requested);
 

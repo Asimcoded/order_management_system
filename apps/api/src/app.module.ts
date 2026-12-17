@@ -13,12 +13,13 @@ import { CoreModule } from './modules/core.module';
 import { HealthModule } from './modules/health/health.module';
 import { MailModule } from './modules/mail/mail.service';
 import { MenuModule } from './modules/menu/menu.module';
+import { OrdersModule } from './modules/orders/orders.module';
 import { OutletsModule } from './modules/outlets/outlets.module';
 import { PlatformModule } from './modules/platform/platform.module';
 import { RbacModule } from './modules/rbac/rbac.module';
 import { UsersModule } from './modules/users/users.module';
 import { PrismaModule } from './modules/prisma/prisma.module';
-import { RealtimeModule } from './modules/realtime/events.service';
+import { RealtimeModule } from './modules/realtime/realtime.module';
 import { RedisModule } from './modules/redis/redis.module';
 import { StorageModule } from './modules/storage/storage.service';
 import { TablesModule } from './modules/tables/tables.module';
@@ -72,6 +73,7 @@ import { TenancyModule } from './modules/tenancy/tenancy.module';
     PlatformModule,
     MenuModule,
     TablesModule,
+    OrdersModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: AllExceptionsFilter },

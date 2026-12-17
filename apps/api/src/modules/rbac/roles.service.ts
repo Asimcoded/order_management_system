@@ -93,6 +93,7 @@ export class RolesService {
               tenantId: realm.tenantId,
               name: input.name,
               description: input.description ?? null,
+              maxDiscountBp: input.maxDiscountBp ?? null,
             },
           });
           await this.replacePermissions(tx, created.id, permissions);
@@ -149,6 +150,7 @@ export class RolesService {
               name: input.name,
               description:
                 input.description === undefined ? undefined : (input.description ?? null),
+              maxDiscountBp: input.maxDiscountBp,
             },
           });
           if (permissions) await this.replacePermissions(tx, id, permissions);
@@ -157,9 +159,15 @@ export class RolesService {
               action: 'role.update',
               entity: 'role',
               entityId: id,
-              before: { name: existing.name, permissions: before },
+              before: {
+                name: existing.name,
+                permissions: before,
+                maxDiscountBp: existing.maxDiscountBp,
+              },
               after: {
                 name: input.name ?? existing.name,
+                maxDiscountBp:
+                  input.maxDiscountBp === undefined ? existing.maxDiscountBp : input.maxDiscountBp,
                 permissions: permissions ? permissions.map((p) => p.key).sort() : before,
               },
             },
@@ -277,6 +285,7 @@ function toDto(role: {
   name: string;
   description: string | null;
   isSystem: boolean;
+  maxDiscountBp: number | null;
   permissions: { permission: { key: string } }[];
   _count: { userRoles: number };
 }): RoleDto {
@@ -287,6 +296,7 @@ function toDto(role: {
     description: role.description,
     isSystem: role.isSystem,
     permissions: role.permissions.map((p) => p.permission.key).sort(),
+    maxDiscountBp: role.maxDiscountBp,
     userCount: role._count.userRoles,
   };
 }

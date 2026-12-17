@@ -1,0 +1,18 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "api",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "@brewops/api", "dev"],
+      "port": 4000
+    },
+    {
+      "name": "dashboard",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "@brewops/dashboard", "dev"],
+      "port": 3001,
+      "url": "http://demo.localhost:3001"
+    }
+  ]
+}
