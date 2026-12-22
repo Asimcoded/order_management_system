@@ -350,7 +350,7 @@ erDiagram
 | `order_items` | order_id, menu_item_id, variant_id, qty, unit_price (snapshot), name (snapshot), tax_rate + sac (snapshot), notes |
 | `payments` | order_id, method (CASH, UPI, CARD, ONLINE_GATEWAY), amount, tendered, change, status, gateway_ref, shift_id, idempotency_key |
 | `shifts` | outlet_id, user_id, opened_at, opening_cash, closed_at, expected_cash, counted_cash, difference |
-| `pickup_codes` | order_id, short_code (e.g. `A7K3`), qr_token (signed), expires_at, verified_at, verified_by |
+| `orders.pickup_code` | short code (e.g. `A7K3`), unique per café per day; the signed QR token is computed from the order, and who collected it is in `order_status_history` |
 | `order_status_history` | order_id, from, to, user_id, at |
 | `customers` | id, tenant_id, name, phone, email, loyalty_points |
 | `audit_logs` | tenant_id, user_id, action, entity, entity_id, before, after, ip, at |
@@ -445,7 +445,7 @@ sequenceDiagram
   S->>A: Confirm handover → COMPLETED
 ```
 
-- **Short code**: 4 characters from an unambiguous alphabet (no 0/O/1/I), unique per outlet per day — easy to say out loud.
+- **Short code**: 4 characters from an unambiguous alphabet (no 0/O/1/I), unique per café per day — easy to say out loud.
 - **QR** contains a **signed token** (HMAC of order id + code + expiry), so it cannot be guessed or forged.
 - Verification blocks double collection (`verified_at` set once) and wrong outlet.
 - **TV pickup board**: two columns "Preparing" / "Ready" showing codes only (no names — privacy).

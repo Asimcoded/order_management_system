@@ -12,6 +12,10 @@ const STREAM_TTL_SECONDS = 24 * 60 * 60;
 export const rooms = {
   /** POS, kitchen, live board: order.created / status_changed / paid (PROJECT_PLAN §3) */
   outletOrders: (outletId: string) => `outlet:${outletId}:orders`,
+  /** Pickup TV board: codes only */
+  outletBoard: (outletId: string) => `outlet:${outletId}:board`,
+  /** The customer's tracker page */
+  order: (orderId: string) => `order:${orderId}`,
   /** Admin + kitchen screens: stock and availability */
   outletStock: (outletId: string) => `outlet:${outletId}:stock`,
 };

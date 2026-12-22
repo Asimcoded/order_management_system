@@ -34,7 +34,7 @@ import { PaymentDialog } from '@/components/pos/payment';
 import { api, errorMessage, post } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { printReceipt } from '@/lib/printer';
-import { formatBillTime, methodLabel, receiptFromInvoice } from '@/lib/receipt';
+import { formatBillTime, methodLabel, pickupOf, receiptFromInvoice } from '@/lib/receipt';
 
 /** One order: what was ordered, money, history; settle, cancel, refund, reprint (TASKS P3-13). */
 export default function OrderPage() {
@@ -86,7 +86,11 @@ function OrderDetail() {
     await run(async () => {
       const invoice = await post<InvoiceDto>(`/invoices/${o.invoice!.id}/print`);
       await printReceipt(
-        receiptFromInvoice(invoice, { orderType: o.type, tableName: o.tableName }),
+        receiptFromInvoice(invoice, {
+          orderType: o.type,
+          tableName: o.tableName,
+          pickup: pickupOf(o),
+        }),
       );
     });
   }
@@ -122,6 +126,11 @@ function OrderDetail() {
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <OrderStatusBadge status={o.status} />
         <PaymentBadge status={o.paymentStatus} />
+        {o.pickupCode && (
+          <span className="text-sm">
+            Pickup code <span className="font-mono font-semibold">{o.pickupCode}</span>
+          </span>
+        )}
         {o.invoice && (
           <span className="text-sm text-muted-foreground">
             Bill {o.invoice.number}
@@ -315,7 +324,11 @@ function OrderDetail() {
               if (settled.invoice) {
                 const invoice = await post<InvoiceDto>(`/invoices/${settled.invoice.id}/print`);
                 void printReceipt(
-                  receiptFromInvoice(invoice, { orderType: o.type, tableName: o.tableName }),
+                  receiptFromInvoice(invoice, {
+                    orderType: o.type,
+                    tableName: o.tableName,
+                    pickup: pickupOf(o),
+                  }),
                   {
                     cash: payments?.some((p) => p.method === 'CASH'),
                   },

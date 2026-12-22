@@ -367,6 +367,8 @@ export interface OrderTotalsDto {
 export interface OrderTicketDto {
   id: string;
   number: number;
+  /** What the customer shows at the counter, e.g. A7K3 (orders from before Phase 4 have none) */
+  pickupCode: string | null;
   outletId: string;
   channel: MenuChannel;
   type: OrderType;
@@ -396,6 +398,8 @@ export interface PaymentDto {
 }
 
 export interface OrderDto extends OrderTicketDto {
+  /** Tracker page with the signed token: the content of the pickup QR */
+  trackUrl: string | null;
   customerPhone: string | null;
   docType: DocType;
   pricesIncludeTax: boolean;
@@ -574,4 +578,4 @@ export const ORDER_EVENTS = {
 } as const;
 
 export const SOCKET_PATH = '/api/socket.io';
-export type SocketRoomKind = 'orders' | 'stock';
+export type SocketRoomKind = 'orders' | 'stock' | 'board';

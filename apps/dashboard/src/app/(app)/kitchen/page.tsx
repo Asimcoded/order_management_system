@@ -2,8 +2,9 @@
 
 import { nextKitchenStatus, type OrderStatus, type OrderTicketDto } from '@brewops/shared';
 import { Alert, Button, cn } from '@brewops/ui';
+import { useChime } from '@brewops/ui/chime';
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Gate, Spinner } from '@/components/no-access';
 import { errorMessage, post } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -40,8 +41,7 @@ export default function KitchenPage() {
 function KitchenDisplay() {
   const { can, me } = useAuth();
   const back = backHref(me);
-  const [sound, setSound] = useState(false);
-  const audio = useRef<AudioContext | null>(null);
+  const chime = useChime();
   const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -51,22 +51,7 @@ function KitchenDisplay() {
     return () => clearInterval(timer);
   }, []);
 
-  const chime = useCallback(() => {
-    const ctx = audio.current;
-    if (!ctx) return;
-    [0, 0.18].forEach((delay, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.frequency.value = i ? 1046 : 784;
-      gain.gain.setValueAtTime(0.25, ctx.currentTime + delay);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + delay + 0.35);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(ctx.currentTime + delay);
-      osc.stop(ctx.currentTime + delay + 0.4);
-    });
-  }, []);
-
-  const live = useLiveOrders('/orders/kitchen', { keep, onCreated: chime });
+  const live = useLiveOrders('/orders/kitchen', { keep, onCreated: chime.play });
   const tickets = live.orders.filter(keep).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const canBump = can('kitchen.update_status');
 
@@ -98,21 +83,12 @@ function KitchenDisplay() {
         <h1 className="mr-auto text-lg font-semibold">Kitchen</h1>
         <LiveDot status={live.status} />
         <Button
-          variant={sound ? 'secondary' : 'outline'}
+          variant={chime.on ? 'secondary' : 'outline'}
           size="sm"
-          aria-pressed={sound}
-          onClick={() => {
-            if (!sound) {
-              audio.current ??= new AudioContext();
-              void audio.current.resume();
-              chime();
-            } else {
-              void audio.current?.suspend();
-            }
-            setSound(!sound);
-          }}
+          aria-pressed={chime.on}
+          onClick={chime.toggle}
         >
-          {sound ? 'Sound on' : 'Turn sound on'}
+          {chime.on ? 'Sound on' : 'Turn sound on'}
         </Button>
       </header>
       {error && (
@@ -200,7 +176,14 @@ function Ticket({
       data-testid={`ticket-${ticket.number}`}
     >
       <div className="flex items-baseline justify-between gap-2 border-b border-border px-3 py-2">
-        <p className="text-xl font-bold">#{ticket.number}</p>
+        <p className="text-xl font-bold">
+          #{ticket.number}
+          {ticket.pickupCode && !ticket.tableName && (
+            <span className="ml-2 font-mono text-base font-semibold text-muted-foreground">
+              {ticket.pickupCode}
+            </span>
+          )}
+        </p>
         <p className="text-sm">
           {ticket.tableName ?? (ticket.type === 'TAKEAWAY' ? 'Takeaway' : 'Dine-in')}
           {ticket.customerName && ` · ${ticket.customerName}`}

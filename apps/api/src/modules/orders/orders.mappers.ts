@@ -30,6 +30,7 @@ export function toTicket(o: TicketRow): OrderTicketDto {
   return {
     id: o.id,
     number: o.number,
+    pickupCode: o.pickupCode,
     outletId: o.outletId,
     channel: o.channel,
     type: o.type,
@@ -61,7 +62,11 @@ export function discountLabel(o: {
   return o.discountType === 'PERCENT' && o.discountValue ? `${o.discountValue / 100}%` : 'Flat';
 }
 
-export function toOrderDto(o: OrderRow, names: Map<string, string>): OrderDto {
+export function toOrderDto(
+  o: OrderRow,
+  names: Map<string, string>,
+  trackUrl: string | null,
+): OrderDto {
   const payments: PaymentDto[] = o.payments.map((p) => ({
     id: p.id,
     kind: p.kind,
@@ -75,6 +80,7 @@ export function toOrderDto(o: OrderRow, names: Map<string, string>): OrderDto {
   }));
   return {
     ...toTicket(o),
+    trackUrl,
     customerPhone: o.customerPhone,
     docType: o.docType,
     pricesIncludeTax: o.pricesIncludeTax,

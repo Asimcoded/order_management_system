@@ -202,20 +202,30 @@ Needs: P2.
 
 ---
 
-## Phase 4 — Order tracker (1 week)
+## Phase 4 — Order tracker (1 week) — ✅ done 2026-12-22
 
 Needs: P3.
 
-- [ ] **P4-01 Pickup codes** — 4-char code from an unambiguous alphabet (no 0/O/1/I/L), unique per outlet per business day, collision retry.
+- [x] **P4-01 Pickup codes** — 4-char code from an unambiguous alphabet (no 0/O/1/I/L), unique per outlet per business day, collision retry.
   Tests: TC-TRK-01, TC-TRK-02.
-- [ ] **P4-02 Signed QR token** — HMAC(order id, code, outlet, expiry) with a rotating key list; QR printed on receipt and shown on tracker page.
+- [x] **P4-02 Signed QR token** — HMAC(order id, code, outlet, expiry) with a rotating key list; QR printed on receipt and shown on tracker page.
   Tests: TC-TRK-03, TC-TRK-04.
-- [ ] **P4-03 Public tracker page** — `/track/[code]` with live socket updates, progress steps, "Ready" sound/vibration, **no personal data**, rate-limited lookups.
+- [x] **P4-03 Public tracker page** — `/track/[code]` with live socket updates, progress steps, "Ready" sound/vibration, **no personal data**, rate-limited lookups.
   Tests: TC-TRK-05, TC-TRK-06, TC-SEC-04.
-- [ ] **P4-04 Pickup TV board** — Preparing / Ready columns, codes only, auto-remove after collection, full-screen kiosk mode, auto-reconnect.
+- [x] **P4-04 Pickup TV board** — Preparing / Ready columns, codes only, auto-remove after collection, full-screen kiosk mode, auto-reconnect.
   Tests: TC-TRK-07.
-- [ ] **P4-05 Verify & handover** — scan (USB scanner or camera) or type code → shows order items → confirm handover → `COMPLETED`; blocks double collection, wrong outlet, not-ready orders.
+- [x] **P4-05 Verify & handover** — scan (USB scanner or camera) or type code → shows order items → confirm handover → `COMPLETED`; blocks double collection, wrong outlet, not-ready orders.
   Tests: TC-TRK-08…11, TC-E2E-03.
+
+> **Notes (2026-12-22)**
+>
+> - Codes are unique per **café** and day (stricter than per outlet), so `/track/A7K3` always means one order and a wrong outlet can be named at the counter. The code is a column on `orders`, not a separate `pickup_codes` table; who collected it and when is in the order history.
+> - A code always has a digit, so it never spells a word. Codes and QR tokens work for 24 hours.
+> - Handing over an order that isn't ready needs the new permission `tracker.override_ready` (Owner automatically, Admin and Manager in new cafés). **Cafés created earlier:** tick it for Admin/Manager under _Roles & permissions_.
+> - Orders for a table are served there, so they are not on the TV board and their receipt has no code.
+> - Bills made offline have no pickup code on the receipt (the server gives it when the bill syncs).
+> - TC-TRK-07 runs with a shorter network drop than 30 s. Still to do on the pilot's hardware: TC-HW-02 (phone + USB scanner on a printed QR), TC-HW-05, TC-HW-07 (TV for 12 hours), and the camera scanner on a real device.
+> - SMS "order ready" comes with P5-10.
 
 ---
 

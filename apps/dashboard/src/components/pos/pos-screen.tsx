@@ -41,7 +41,7 @@ import {
 } from '@/lib/pos';
 import { printKot, printReceipt, loadPrinterSettings } from '@/lib/printer';
 import { useLiveRoom } from '@/lib/realtime';
-import { receiptFromInvoice, type ReceiptData } from '@/lib/receipt';
+import { pickupOf, receiptFromInvoice, type ReceiptData } from '@/lib/receipt';
 import {
   ApprovalDialog,
   CustomerDialog,
@@ -113,6 +113,7 @@ export function PosScreen() {
   const [notice, setNotice] = useState<string | null>(null);
   const [done, setDone] = useState<{
     receipt: ReceiptData | null;
+    pickupCode: string | null;
     order: string;
     changePaise: number;
     offline: boolean;
@@ -238,6 +239,7 @@ export function PosScreen() {
         orderType: order.type,
         tableName: order.tableName,
         duplicate: false,
+        pickup: pickupOf(order),
       });
       void api(`/invoices/${invoice.id}/print`, { method: 'POST' }).catch(() => undefined);
       void printReceipt(receipt, { cash });
@@ -246,7 +248,13 @@ export function PosScreen() {
     const changePaise =
       payments?.reduce((s, p) => s + (p.tenderedPaise ? p.tenderedPaise - p.amountPaise : 0), 0) ??
       0;
-    setDone({ receipt, order: `#${order.number}`, changePaise, offline: false });
+    setDone({
+      receipt,
+      order: `#${order.number}`,
+      pickupCode: pickupOf(order)?.code ?? null,
+      changePaise,
+      offline: false,
+    });
     setDialog('done');
     setCart(emptyCart());
     checkoutKey.current = null;
@@ -339,6 +347,7 @@ export function PosScreen() {
     if (loadPrinterSettings().printKot) {
       void printKot({
         number: 0,
+        pickupCode: null,
         type: cart.type,
         tableName: receipt.tableName,
         customerName: cart.customerName || null,
@@ -356,7 +365,7 @@ export function PosScreen() {
       (s, p) => s + (p.tenderedPaise ? p.tenderedPaise - p.amountPaise : 0),
       0,
     );
-    setDone({ receipt, order: number, changePaise, offline: true });
+    setDone({ receipt, order: number, pickupCode: null, changePaise, offline: true });
     setDialog('done');
     setCart(emptyCart());
     checkoutKey.current = null;
@@ -439,6 +448,11 @@ export function PosScreen() {
         <Button variant="outline" size="sm" onClick={() => setDialog('held')}>
           Held ({held.length})
         </Button>
+      )}
+      {can('tracker.verify_pickup') && (
+        <Link href="/pickup" className="rounded-lg px-3 py-2 text-sm font-medium hover:bg-muted">
+          Pickup
+        </Link>
       )}
       {shiftOpen && can('pos.cash_in_out') && (
         <Button variant="ghost" size="sm" onClick={() => setDialog('cash')}>
@@ -879,6 +893,17 @@ export function PosScreen() {
           >
             <p className="text-sm text-muted-foreground">{done.offline ? 'Bill' : 'Order'}</p>
             <p className="text-3xl font-bold">{done.order}</p>
+            {done.pickupCode && (
+              <p>
+                Pickup code{' '}
+                <span
+                  className="font-mono text-2xl font-bold tracking-widest"
+                  data-testid="done-code"
+                >
+                  {done.pickupCode}
+                </span>
+              </p>
+            )}
             {done.changePaise > 0 && (
               <p className="text-xl font-semibold text-success" data-testid="done-change">
                 Give change {formatINR(done.changePaise)}

@@ -131,6 +131,10 @@ Rules when writing code:
 - **Bills:** a Tax Invoice, Bill of Supply (composition) or plain Bill, from the outlet's GST registration, numbered without gaps per outlet and financial year. Issued invoices can't be changed, even in the database.
 - **Offline:** if the network drops, the register keeps taking cash with its own bill series and sends the bills when it's back (each exactly once). Keep the POS tab open: a reload needs the network.
 - **Printing:** _Printer_ on the POS. Browser printing works with any printer; for silent thermal printing with a cash drawer, install [QZ Tray](https://qz.io) on the counter PC and choose it there.
+- **Pickup:** every order gets a code such as `A7K3`; the receipt prints it with a QR.
+  - Customers follow their order at `/track/A7K3` on the café's website (locally `http://demo.localhost:3000/track`), or by scanning the QR. No sign-in, no personal data.
+  - **TV board** (`/board`): sign in once on the TV's browser, open _Pickup board (TV)_ and press _Full screen_. It shows codes only.
+  - **Handover** (`/pickup`): scan the QR with a USB scanner or the camera, or type the code, check the items, _Hand over_. A code works once; an order that isn't ready needs the "Hand over early" permission.
 - **Shifts** (`/shifts`): expected vs counted cash and totals per payment method for each shift.
 
 ## Notes

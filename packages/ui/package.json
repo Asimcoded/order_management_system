@@ -5,6 +5,8 @@
   "description": "Shared React components and design tokens (shadcn/ui style) for web and dashboard.",
   "exports": {
     ".": "./src/index.ts",
+    "./chime": "./src/use-chime.ts",
+    "./qr": "./src/qr.tsx",
     "./styles.css": "./src/styles.css"
   },
   "scripts": {
@@ -14,10 +16,12 @@
   "dependencies": {
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "qrcode": "^1.5.4",
     "tailwind-merge": "^3.7.3"
   },
   "devDependencies": {
     "@brewops/config": "workspace:*",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.3",
     "react": "^19.3.1"
   }

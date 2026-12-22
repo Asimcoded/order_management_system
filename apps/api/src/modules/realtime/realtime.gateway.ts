@@ -1,4 +1,4 @@
-import { Inject, Logger, type OnModuleDestroy } from '@nestjs/common';
+import { HttpException, Inject, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
 import {
   ConnectedSocket,
@@ -8,7 +8,12 @@ import {
   WebSocketServer,
   type OnGatewayInit,
 } from '@nestjs/websockets';
-import { SOCKET_PATH, type PermissionKey } from '@brewops/shared';
+import {
+  SOCKET_PATH,
+  type PermissionKey,
+  type SocketRoomKind,
+  type TrackerDto,
+} from '@brewops/shared';
 import type Redis from 'ioredis';
 import type { Server, Socket } from 'socket.io';
 import { z } from 'zod';
@@ -21,36 +26,45 @@ import { PermissionResolverService } from '../rbac/permission-resolver.service';
 import { REDIS } from '../redis/redis.module';
 import { DEV_TENANT_HEADER } from '../tenancy/tenant-context.middleware';
 import { resolveHost } from '../tenancy/tenant-host';
+import { PickupService } from '../tracker/pickup.service';
 import { EventsService, rooms, type RealtimeMessage } from './events.service';
 
 interface SocketUser {
   tenantId: string;
+  guest?: false;
   userId: string;
   sessionId: string;
   lockedOutletId: string | null;
 }
 
+/** A customer's tracker page: no sign-in, may only follow orders it has the signed token of */
+interface SocketGuest {
+  tenantId: string;
+  guest: true;
+}
+
 /** Who may listen to which room: any one of the permissions, in that outlet */
-const ROOM_ACCESS: Record<
-  'orders' | 'stock',
-  { room: (id: string) => string; any: PermissionKey[] }
-> = {
-  orders: {
-    room: rooms.outletOrders,
-    any: ['orders.view', 'kitchen.view', 'pos.access'],
-  },
-  stock: {
-    room: rooms.outletStock,
-    any: ['menu.view', 'kitchen.view', 'stock.view_live', 'pos.access'],
-  },
-};
+const ROOM_ACCESS: Record<SocketRoomKind, { room: (id: string) => string; any: PermissionKey[] }> =
+  {
+    orders: {
+      room: rooms.outletOrders,
+      any: ['orders.view', 'kitchen.view', 'pos.access'],
+    },
+    stock: {
+      room: rooms.outletStock,
+      any: ['menu.view', 'kitchen.view', 'stock.view_live', 'pos.access'],
+    },
+    board: { room: rooms.outletBoard, any: ['tracker.board_view'] },
+  };
 
 const subscribeSchema = z.object({
-  room: z.enum(['orders', 'stock']),
+  room: z.enum(['orders', 'stock', 'board']),
   outletId: z.uuid(),
   /** Last event id this screen saw, to replay what it missed while disconnected */
   since: z.string().max(40).nullish(),
 });
+
+const trackSchema = z.object({ token: z.string().max(100) });
 
 type Ack =
   | { ok: true; room: string; latestId: string | null; missed: RealtimeMessage[] | null }
@@ -78,6 +92,7 @@ export class RealtimeGateway implements OnGatewayInit, OnModuleDestroy {
     private readonly resolver: PermissionResolverService,
     private readonly prisma: PrismaService,
     private readonly events: EventsService,
+    private readonly pickup: PickupService,
   ) {}
 
   afterInit(server: Server): void {
@@ -113,7 +128,8 @@ export class RealtimeGateway implements OnGatewayInit, OnModuleDestroy {
   async subscribe(@ConnectedSocket() socket: Socket, @MessageBody() body: unknown): Promise<Ack> {
     const parsed = subscribeSchema.safeParse(body);
     if (!parsed.success) return { ok: false, error: 'Invalid subscription' };
-    const user = socket.data as SocketUser;
+    const user = socket.data as SocketUser | SocketGuest;
+    if (user.guest) return { ok: false, error: 'Please sign in again.' };
     const { room: kind, outletId, since } = parsed.data;
     if (user.lockedOutletId && user.lockedOutletId !== outletId) {
       return { ok: false, error: 'This POS session can only be used in its own outlet' };
@@ -145,6 +161,30 @@ export class RealtimeGateway implements OnGatewayInit, OnModuleDestroy {
     return { ok: true, room, latestId: await this.events.latestId(room), missed };
   }
 
+  /** The tracker page follows its order. The answer has the current state, so nothing is missed. */
+  @SubscribeMessage('track')
+  async track(
+    @ConnectedSocket() socket: Socket,
+    @MessageBody() body: unknown,
+  ): Promise<{ ok: true; order: TrackerDto } | { ok: false; error: string }> {
+    const parsed = trackSchema.safeParse(body);
+    if (!parsed.success) return { ok: false, error: 'Invalid code' };
+    const { tenantId } = socket.data as SocketUser | SocketGuest;
+    try {
+      return await runAsTenant(tenantId, async () => {
+        const { id } = await this.pickup.byToken(parsed.data.token);
+        // Join first, then read: a change in between is delivered either way
+        await socket.join(rooms.order(id));
+        const order = await this.pickup.byToken(parsed.data.token);
+        return { ok: true as const, order: this.pickup.toTrackerDto(order) };
+      });
+    } catch (error) {
+      if (error instanceof HttpException) return { ok: false, error: error.message };
+      this.logger.error(error);
+      return { ok: false, error: 'Something went wrong. Please try again.' };
+    }
+  }
+
   @SubscribeMessage('unsubscribe')
   async unsubscribe(@ConnectedSocket() socket: Socket, @MessageBody() body: unknown) {
     const parsed = subscribeSchema.pick({ room: true, outletId: true }).safeParse(body);
@@ -153,8 +193,11 @@ export class RealtimeGateway implements OnGatewayInit, OnModuleDestroy {
     return { ok: true };
   }
 
-  /** Same rules as HTTP requests: the café comes from the hostname, the token must belong to it. */
-  private async authenticate(socket: Socket): Promise<SocketUser> {
+  /**
+   * Same rules as HTTP requests: the café comes from the hostname, the token must belong to it.
+   * Tracker pages connect as `{ guest: true }`.
+   */
+  private async authenticate(socket: Socket): Promise<SocketUser | SocketGuest> {
     const headers = socket.handshake.headers;
     const express = this.adapterHost.httpAdapter.getInstance<{ get(name: string): unknown }>();
     const trust = express.get('trust proxy fn') as
@@ -179,7 +222,8 @@ export class RealtimeGateway implements OnGatewayInit, OnModuleDestroy {
     });
     if (!tenant || tenant.status === 'SUSPENDED') throw new Error('Unknown café');
 
-    const auth = socket.handshake.auth as { token?: unknown } | undefined;
+    const auth = socket.handshake.auth as { token?: unknown; guest?: unknown } | undefined;
+    if (auth?.guest === true) return { tenantId: tenant.id, guest: true };
     const claims = typeof auth?.token === 'string' ? this.tokens.verify(auth.token) : null;
     if (!claims || claims.tid !== tenant.id) throw new Error('Please sign in again.');
     const alive = await runAsTenant(tenant.id, () => this.sessions.isAlive(claims.sid, claims.sub));

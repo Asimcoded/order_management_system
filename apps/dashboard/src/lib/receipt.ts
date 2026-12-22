@@ -4,9 +4,11 @@ import {
   formatINR,
   type DocType,
   type InvoiceDto,
+  type OrderDto,
   type OrderTicketDto,
   type TaxRateSummary,
 } from '@brewops/shared';
+import { qrSvg } from '@brewops/ui/qr';
 
 /**
  * What a printed bill shows (TASKS P3-11). Made from an issued invoice, or on the POS from a
@@ -48,15 +50,29 @@ export interface ReceiptData {
     changePaise: number | null;
   }[];
   declaration: string | null;
+  /** Code and QR the customer shows at the counter; not on bills made offline or for a table */
+  pickup?: { code: string; url: string } | null;
   /** Reprints say DUPLICATE (TC-INV-10) */
   duplicate: boolean;
   cancelled: boolean;
   offline: boolean;
 }
 
+/** The pickup code to print, while the order still has to be collected at the counter. */
+export function pickupOf(order: OrderDto): ReceiptData['pickup'] {
+  const open = !['COMPLETED', 'CANCELLED', 'REFUNDED'].includes(order.status);
+  if (!open || order.tableName || !order.pickupCode || !order.trackUrl) return null;
+  return { code: order.pickupCode, url: order.trackUrl };
+}
+
 export function receiptFromInvoice(
   invoice: InvoiceDto,
-  extra: { orderType?: string | null; tableName?: string | null; duplicate?: boolean } = {},
+  extra: {
+    orderType?: string | null;
+    tableName?: string | null;
+    duplicate?: boolean;
+    pickup?: ReceiptData['pickup'];
+  } = {},
 ): ReceiptData {
   return {
     docType: invoice.docType,
@@ -79,6 +95,7 @@ export function receiptFromInvoice(
     taxSummary: invoice.taxSummary,
     payments: invoice.payments,
     declaration: invoice.declaration,
+    pickup: extra.pickup ?? null,
     duplicate: extra.duplicate ?? invoice.printCount > 1,
     cancelled: invoice.status === 'CANCELLED',
     offline: invoice.offline,
@@ -119,6 +136,8 @@ const PAGE_CSS = `
   h1 { font-size: 15px; margin: 0; text-align: center; }
   .c { text-align: center; } .r { text-align: right; } .b { font-weight: 700; } .s { font-size: 11px; }
   .big { font-size: 22px; font-weight: 700; text-align: center; margin: 2mm 0; }
+  .code { font-size: 34px; font-weight: 700; letter-spacing: 4px; text-align: center; }
+  .qr { width: 36mm; margin: 0 auto; }
   hr { border: 0; border-top: 1px dashed #000; margin: 2mm 0; }
   table { width: 100%; border-collapse: collapse; } td { vertical-align: top; padding: 0.5mm 0; }
   .tag { border: 1px solid #000; padding: 1mm; text-align: center; font-weight: 700; margin: 2mm 0; }
@@ -187,6 +206,12 @@ export function receiptHtml(r: ReceiptData): string {
     )
     .join('')}</table>
   ${r.declaration ? `<hr><div class="c s">${esc(r.declaration)}</div>` : ''}
+  ${
+    r.pickup
+      ? `<hr><div class="c">Pickup code</div><div class="code">${esc(r.pickup.code)}</div>
+  <div class="qr">${qrSvg(r.pickup.url)}</div><div class="c s">Scan to follow your order. Show this at the counter.</div>`
+      : ''
+  }
   <hr><div class="c s">Thank you! Visit again.</div>
   </body></html>`;
 }
@@ -195,7 +220,14 @@ export function receiptHtml(r: ReceiptData): string {
 export function kotHtml(
   ticket: Pick<
     OrderTicketDto,
-    'number' | 'type' | 'tableName' | 'customerName' | 'notes' | 'lines' | 'createdAt'
+    | 'number'
+    | 'type'
+    | 'tableName'
+    | 'customerName'
+    | 'notes'
+    | 'lines'
+    | 'createdAt'
+    | 'pickupCode'
   >,
 ): string {
   return `<!doctype html><html><head><meta charset="utf-8"><title>KOT #${ticket.number}</title><style>${PAGE_CSS}
@@ -203,6 +235,7 @@ export function kotHtml(
     <div class="c b">KITCHEN ORDER</div>
     <div class="big">#${ticket.number}</div>
     <div class="c">${ticket.tableName ? esc(ticket.tableName) : ticket.type === 'TAKEAWAY' ? 'TAKEAWAY' : 'DINE-IN'}${ticket.customerName ? ` · ${esc(ticket.customerName)}` : ''}</div>
+    ${ticket.pickupCode && !ticket.tableName ? `<div class="c b">Pickup ${esc(ticket.pickupCode)}</div>` : ''}
     <div class="c s">${formatBillTime(ticket.createdAt)}</div><hr>
     ${ticket.lines
       .map(

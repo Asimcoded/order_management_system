@@ -88,6 +88,18 @@ const cmd = {
   drawer: `${ESC}p\x00\x19\xfa`,
 };
 
+/** QR code drawn by the printer itself: model 2, 6 dots per module, error correction M */
+const escposQr = (data: string) => {
+  const store = data.length + 3;
+  return (
+    `${GS}(k\x04\x001A2\x00` +
+    `${GS}(k\x03\x001C\x06` +
+    `${GS}(k\x03\x001E1` +
+    `${GS}(k${String.fromCharCode(store % 256, store >> 8)}1P0${data}` +
+    `${GS}(k\x03\x001Q0`
+  );
+};
+
 /** ₹ → Rs., and anything outside plain ASCII dropped (printer code pages vary) */
 const ascii = (s: string) =>
   s
@@ -162,6 +174,11 @@ export function escposReceipt(r: ReceiptData, options: { drawer: boolean }): str
         pair('  Cash given', money(p.tenderedPaise ?? 0)) + pair('  Change', money(p.changePaise));
   }
   if (r.declaration) out += rule + ascii(r.declaration) + '\n';
+  if (r.pickup) {
+    out += rule + cmd.center + 'Pickup code\n' + cmd.boldOn + cmd.bigOn + r.pickup.code + '\n';
+    out += cmd.bigOff + cmd.boldOff + escposQr(r.pickup.url);
+    out += '\nScan to follow your order.\nShow this at the counter.\n';
+  }
   out += cmd.center + '\nThank you! Visit again.\n\n\n\n' + cmd.cut;
   if (options.drawer) out += cmd.drawer;
   return out;
@@ -180,6 +197,7 @@ export function escposKot(ticket: Parameters<typeof kotHtml>[0]): string {
     ascii(ticket.tableName ?? (ticket.type === 'TAKEAWAY' ? 'TAKEAWAY' : 'DINE-IN')) +
     '\n' +
     cmd.boldOff;
+  if (ticket.pickupCode && !ticket.tableName) out += `Pickup ${ticket.pickupCode}\n`;
   out += formatBillTime(ticket.createdAt) + '\n' + cmd.left + rule;
   for (const l of ticket.lines) {
     out += cmd.boldOn + ascii(`${l.quantity} x ${l.name}`) + '\n' + cmd.boldOff;

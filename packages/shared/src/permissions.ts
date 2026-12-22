@@ -70,6 +70,11 @@ export const PERMISSIONS = {
     'Verify pickup',
     'Scan or type a pickup code and hand over',
   ),
+  'tracker.override_ready': t(
+    'tracker',
+    'Hand over early',
+    'Hand over an order the kitchen has not marked ready',
+  ),
   'tracker.board_view': t('tracker', 'Pickup board', 'Show the Preparing / Ready TV board'),
 
   // Kitchen
@@ -226,6 +231,7 @@ export const CAFE_ROLE_TEMPLATES: readonly RoleTemplate[] = [
       'payments.refund',
       'payments.view',
       'tracker.verify_pickup',
+      'tracker.override_ready',
       'tracker.board_view',
       'kitchen.view',
       'kitchen.update_status',

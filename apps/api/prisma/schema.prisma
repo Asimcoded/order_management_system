@@ -666,6 +666,8 @@ model Order {
   /// Order number shown to people, per outlet per business day (IST): #1, #2 …
   number               Int
   businessDate         DateTime      @map("business_date") @db.Date
+  /// Shown by the customer at pickup, e.g. A7K3; unique per café per business day
+  pickupCode           String?       @map("pickup_code") @db.Char(4)
   channel              MenuChannel
   type                 OrderType
   status               OrderStatus
@@ -723,6 +725,7 @@ model Order {
 
   @@unique([tenantId, idempotencyKey])
   @@unique([outletId, businessDate, number])
+  @@unique([tenantId, businessDate, pickupCode])
   @@index([tenantId])
   @@index([outletId, createdAt])
   @@index([outletId, status])

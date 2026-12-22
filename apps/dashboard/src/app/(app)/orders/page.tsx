@@ -86,7 +86,7 @@ function OrdersBoard() {
         <Input
           type="search"
           aria-label="Search orders"
-          placeholder="Order no., name, phone or bill no."
+          placeholder="Order no., code, name or bill no."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="w-72"

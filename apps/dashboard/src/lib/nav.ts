@@ -11,6 +11,8 @@ const CAFE_NAV: NavItem[] = [
   { href: '/pos', label: 'POS', permission: 'pos.access' },
   { href: '/orders', label: 'Orders', permission: 'orders.view' },
   { href: '/kitchen', label: 'Kitchen', permission: 'kitchen.view' },
+  { href: '/pickup', label: 'Pickup', permission: 'tracker.verify_pickup' },
+  { href: '/board', label: 'Pickup board (TV)', permission: 'tracker.board_view' },
   { href: '/shifts', label: 'Shifts', permission: 'reports.staff' },
   { href: '/menu', label: 'Menu', permission: 'menu.view' },
   { href: '/users', label: 'Staff', permission: 'users.view' },
@@ -45,8 +47,8 @@ export function homeFor(me: MeDto): string {
   return navFor(me)[0]?.href ?? '/no-access';
 }
 
-/** Full-screen pages (POS, kitchen display): no sidebar, they have their own top bar */
-export const FULL_SCREEN = ['/pos', '/kitchen'];
+/** Full-screen pages (POS, kitchen display, pickup TV board): no sidebar, they have their own top bar */
+export const FULL_SCREEN = ['/pos', '/kitchen', '/board'];
 
 /** Pages shared by both levels need a different permission on each. */
 export function realmPermission(

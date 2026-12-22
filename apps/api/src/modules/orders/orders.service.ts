@@ -10,14 +10,17 @@ import {
   OPEN_ORDER_STATUSES,
   ORDER_EVENTS,
   ORDER_STATUS_LABELS,
+  TRACKER_EVENTS,
   calculateBill,
   canTransition,
   discountBp,
   formatINR,
   istDayBounds,
+  nextKitchenStatus,
   toIstParts,
   transitionPermissions,
   type Bill,
+  type BoardEntryDto,
   type CreateOrderInput,
   type ManagerApproval,
   type OrderDto,
@@ -40,6 +43,7 @@ import { ShiftsService } from '../pos/shifts.service';
 import { PrismaService, type TransactionClient } from '../prisma/prisma.service';
 import { PermissionResolverService } from '../rbac/permission-resolver.service';
 import { EventsService, rooms } from '../realtime/events.service';
+import { PickupService } from '../tracker/pickup.service';
 import {
   ORDER_INCLUDE,
   TICKET_INCLUDE,
@@ -86,6 +90,7 @@ export class OrdersService {
     private readonly events: EventsService,
     private readonly resolver: PermissionResolverService,
     private readonly auth: AuthService,
+    private readonly pickup: PickupService,
   ) {}
 
   // -------------------------------------------------------------------------
@@ -239,6 +244,8 @@ export class OrdersService {
 
     const paid = tenders.reduce((s, t) => s + t.amountPaise, 0);
     const tenantId = ctx.tenantId!;
+    // Chosen before the transaction, which holds the outlet's order counter and must stay short
+    const pickupCode = await this.pickup.freeCode(businessDate(at));
     let orderId: string;
     try {
       orderId = await this.prisma.transaction(async (tx) => {
@@ -248,6 +255,7 @@ export class OrdersService {
             tenantId,
             outletId,
             number,
+            pickupCode,
             businessDate: businessDate(at),
             channel: 'POS',
             type: input.type,
@@ -375,6 +383,10 @@ export class OrdersService {
         const existing = await db.order.findFirst({ where: { idempotencyKey: key } });
         if (existing) return this.replayed(existing.id, existing.outletId, outletId);
       }
+      // Another order took the same pickup code a moment ago: nothing was saved, start again
+      if (isUniqueViolation(error) && (await this.pickup.isTaken(businessDate(at), pickupCode))) {
+        return this.create(input, idempotencyKey);
+      }
       throw error;
     }
 
@@ -408,6 +420,7 @@ export class OrdersService {
         ...(/^\d{1,6}$/.test(q) ? [{ number: Number(q) }] : []),
         { customerName: { contains: q, mode: 'insensitive' } },
         { customerPhone: { contains: q } },
+        { pickupCode: q.toUpperCase() },
         { invoice: { number: { contains: q.toUpperCase() } } },
       ];
     }
@@ -440,7 +453,11 @@ export class OrdersService {
       include: ORDER_INCLUDE,
     });
     if (!order) throw new NotFoundException('Order not found');
-    return toOrderDto(order, await userNames(this.prisma, orderNameIds(order)));
+    return toOrderDto(
+      order,
+      await userNames(this.prisma, orderNameIds(order)),
+      this.pickup.trackUrl(order),
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -470,7 +487,48 @@ export class OrdersService {
     await this.prisma.transaction(async (tx) => {
       await this.move(tx, order, to, ctx.userId ?? null);
     });
-    // Side effects per stage arrive with later phases: stock deduction (P6), pickup alerts (P4/P5).
+    // Side effects per stage arrive with later phases: stock deduction (P6), SMS alerts (P5).
+    const dto = await this.get(id);
+    await this.publish(ORDER_EVENTS.statusChanged, dto);
+    return dto;
+  }
+
+  /**
+   * Gives the order to the customer. If the kitchen hadn't marked it ready, the skipped stages
+   * are written to the history too. Who may do that is checked by TrackerService.
+   */
+  async handover(id: string): Promise<OrderDto> {
+    const userId = requestContext.require().userId ?? null;
+    const order = await this.find(id);
+    const early = order.status !== 'READY';
+    const steps: HistoryStep[] = [];
+    for (let from = order.status; from !== 'COMPLETED';) {
+      const to = nextKitchenStatus(from);
+      if (!to) throw new ConflictException('This order can’t be handed over');
+      steps.push({ from, to, userId, reason: early ? 'Handed over before it was ready' : null });
+      from = to;
+    }
+    if (!steps.length) throw new ConflictException('This order was already collected');
+    await this.prisma.transaction(async (tx) => {
+      const at = new Date();
+      const updated = await tx.order.updateMany({
+        where: { id: order.id, status: order.status },
+        data: { status: 'COMPLETED', statusChangedAt: at },
+      });
+      if (!updated.count) throw new ConflictException(CHANGED_MEANWHILE);
+      await this.writeHistory(tx, order.id, steps, at);
+      if (early) {
+        await this.audit.record(
+          {
+            action: 'order.handover_early',
+            entity: 'order',
+            entityId: order.id,
+            before: { status: order.status },
+          },
+          tx,
+        );
+      }
+    });
     const dto = await this.get(id);
     await this.publish(ORDER_EVENTS.statusChanged, dto);
     return dto;
@@ -872,7 +930,8 @@ export class OrdersService {
     return this.get(id);
   }
 
-  private outletId(): string {
+  /** The outlet this request works in */
+  outletId(): string {
     const ctx = requestContext.require();
     const outletId = ctx.lockedOutletId ?? ctx.outletId;
     if (!outletId) throw new BadRequestException('Choose an outlet (X-Outlet-Id)');
@@ -883,6 +942,7 @@ export class OrdersService {
     const ticket: OrderTicketDto = {
       id: order.id,
       number: order.number,
+      pickupCode: order.pickupCode,
       outletId: order.outletId,
       channel: order.channel,
       type: order.type,
@@ -899,6 +959,17 @@ export class OrdersService {
       syncConflict: order.syncConflict,
     };
     await this.events.publish(rooms.outletOrders(order.outletId), event, ticket);
+    if (event === ORDER_EVENTS.paid || !order.pickupCode) return;
+    const { status, statusChangedAt } = order;
+    await this.events.publish(rooms.order(order.id), TRACKER_EVENTS.order, {
+      status,
+      statusChangedAt,
+    });
+    // Orders for a table are served there, so they aren't called on the board
+    if (order.tableName === null) {
+      const entry: BoardEntryDto = { code: order.pickupCode, status, statusChangedAt };
+      await this.events.publish(rooms.outletBoard(order.outletId), TRACKER_EVENTS.board, entry);
+    }
   }
 }
 

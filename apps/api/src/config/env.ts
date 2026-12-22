@@ -40,6 +40,13 @@ const envSchema = z.object({
   // --- Auth ---
   /** HMAC key for access tokens. Generate with: openssl rand -base64 48 */
   JWT_ACCESS_SECRET: z.string().min(32, 'must be at least 32 characters'),
+  /**
+   * Keys that sign pickup QR codes, comma-separated: the first signs, all are accepted. To rotate,
+   * put a new key first and drop the old one a day later. Empty = derived from JWT_ACCESS_SECRET.
+   */
+  TRACKER_SIGNING_KEYS: csv.refine((keys) => keys.every((key) => key.length >= 32), {
+    message: 'each key must be at least 32 characters',
+  }),
   /** Secure cookies need HTTPS; browsers also allow them on http://localhost and *.localhost. */
   COOKIE_SECURE: z
     .enum(['true', 'false'])

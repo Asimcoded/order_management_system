@@ -41,6 +41,14 @@ export function useLiveRoom(
     if (!outletId) return;
     let lastId: string | null = null;
     let refreshed = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const retrySoon = () => {
+      clearTimeout(retry);
+      retry = setTimeout(() => {
+        refreshed = false;
+        socket.disconnect().connect();
+      }, 10_000);
+    };
     const socket: Socket = io({
       path: SOCKET_PATH,
       auth: (cb) => cb({ token: getAccessToken() }),
@@ -54,6 +62,8 @@ export function useLiveRoom(
         .catch(() => null)) as SubscribeAck | null;
       if (!ack?.ok) {
         setStatus('offline');
+        // No answer (server busy or restarting): try again. A refusal is final.
+        if (!ack) retrySoon();
         return;
       }
       refreshed = false;
@@ -67,10 +77,14 @@ export function useLiveRoom(
     });
     socket.on('connect_error', async () => {
       setStatus('offline');
-      // The access token may have expired: renew it once, then let socket.io retry.
-      if (!refreshed && (await refreshSession())) {
+      // A network problem: socket.io keeps retrying by itself
+      if (socket.active) return;
+      // The server refused us: the access token may have expired. Renew it, then connect again.
+      if (!refreshed && (await refreshSession().catch(() => false))) {
         refreshed = true;
         socket.connect();
+      } else {
+        retrySoon();
       }
     });
     socket.on('disconnect', () => setStatus('offline'));
@@ -80,6 +94,7 @@ export function useLiveRoom(
       latest.current.onMessage(message);
     });
     return () => {
+      clearTimeout(retry);
       socket.disconnect();
     };
   }, [room, outletId]);

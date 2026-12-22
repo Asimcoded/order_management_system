@@ -188,7 +188,7 @@
 | ID | Type | Scenario | Expected |
 |----|------|----------|----------|
 | TC-TRK-01 | U | Generate 100,000 codes | Only allowed alphabet; never `0 O 1 I L` |
-| TC-TRK-02 | A | 1,000 orders in one outlet-day; same code next day / other outlet | All unique within the day; reuse allowed across days/outlets |
+| TC-TRK-02 | A | 1,000 orders in one outlet-day; same code next day | All unique within the day (across the whole café); reuse allowed on another day |
 | TC-TRK-03 | A | QR token with one character changed | Rejected "invalid code" |
 | TC-TRK-04 | A | QR token older than its expiry (24 h) | Rejected "expired" |
 | TC-TRK-05 | E | Open `/track/{code}` | Status, item count, outlet name; **no** customer name or phone |
@@ -250,7 +250,7 @@
 | TC-SEC-01 | S | OWASP ZAP baseline on web, dashboard, API | No high-risk findings |
 | TC-SEC-02 | A/E | `<script>`/SQL payloads in item name, order notes, customer name | Stored safely; rendered escaped on POS, KDS, receipt, web |
 | TC-SEC-03 | A | Login/PIN/OTP brute force and account enumeration | Rate-limited; identical errors |
-| TC-SEC-04 | A | 31 tracker lookups in a minute from one IP | 429 |
+| TC-SEC-04 | A | 31 tracker lookups by short code in a minute from one IP (signed QR links: 300) | 429 |
 | TC-SEC-05 | S | gitleaks on repo; DB inspection | No secrets in git; gateway secrets encrypted at rest |
 | TC-SEC-06 | A | IDOR across cafés | Covered by TC-TEN-05 |
 | TC-SEC-07 | U | Route without auth decorator | CI fails (TC-RBAC-06) |
