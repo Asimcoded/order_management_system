@@ -24,7 +24,8 @@ import { UsersModule } from './modules/users/users.module';
 import { PrismaModule } from './modules/prisma/prisma.module';
 import { RealtimeModule } from './modules/realtime/realtime.module';
 import { RedisModule } from './modules/redis/redis.module';
-import { StorageModule } from './modules/storage/storage.service';
+import { SiteModule } from './modules/site/site.module';
+import { StorageModule } from './modules/storage/storage.module';
 import { TablesModule } from './modules/tables/tables.module';
 import { TenancyModule } from './modules/tenancy/tenancy.module';
 
@@ -78,6 +79,7 @@ import { TenancyModule } from './modules/tenancy/tenancy.module';
     PlatformModule,
     MenuModule,
     InventoryModule,
+    SiteModule,
     TablesModule,
     OrdersModule,
   ],

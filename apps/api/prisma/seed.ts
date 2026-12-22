@@ -22,6 +22,7 @@ import {
   PERMISSION_CATALOG,
   PLAN_FEATURES,
   PLATFORM_ROLE_TEMPLATES,
+  siteContentSchema,
   type PlanFeature,
   type RoleTemplate,
 } from '@brewops/shared';
@@ -206,6 +207,7 @@ async function seedDemoCafe() {
 
   await seedDemoMenu(tenant.id, outlet.id);
   await seedDemoInventory(tenant.id, outlet.id);
+  await seedDemoSite(tenant.id);
 
   const roles = new Map<string, string>();
   for (const template of CAFE_ROLE_TEMPLATES) {
@@ -421,6 +423,24 @@ async function seedDemoMenu(tenantId: string, outletId: string) {
 }
 
 /** Ingredients, stock and recipes for the sample menu, only if the demo café has none yet. */
+/** Words only: the café adds its own photos in the dashboard */
+async function seedDemoSite(tenantId: string) {
+  if (await prisma.site.findUnique({ where: { tenantId } })) {
+    console.log('- demo website already present');
+    return;
+  }
+  const content = siteContentSchema.parse({
+    theme: { color: '#1f5c4d', font: 'modern' },
+    hero: { subtitle: 'Filter coffee, espresso and all-day breakfast.' },
+    about: {
+      title: 'Coffee first, then everything else',
+      text: 'This is the demo café. Write here how yours started, where your beans come from and what guests come back for.\n\nYou can change every word, colour and picture on this page in the dashboard, under Website.',
+    },
+  });
+  await prisma.site.create({ data: { tenantId, content, version: 1 } });
+  console.log('✓ demo website');
+}
+
 async function seedDemoInventory(tenantId: string, outletId: string) {
   if (await prisma.ingredient.count({ where: { tenantId } })) {
     console.log('- demo inventory already present');

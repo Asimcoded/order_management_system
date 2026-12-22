@@ -1,53 +1,45 @@
-import { Button, Card, CardContent, CardHeader, CardTitle } from '@brewops/ui';
+import { siteShareImage, type PublicSiteDto } from '@brewops/shared';
+import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
+import { Landing } from '../components/landing';
+import { ProductHome } from '../components/product-home';
+import { describeSite, restaurantJsonLd } from '../lib/seo';
+import { findSite, isRootAddress, siteOrigin } from '../lib/site';
 
-/**
- * Placeholder home page (Phase 0). The real café landing template arrives in Phase 7,
- * online ordering in Phase 5 and the tracker in Phase 4.
- */
-const features = [
-  {
-    title: 'Counter & kitchen',
-    body: 'Fast POS, kitchen display and GST bills that your CA will approve.',
-  },
-  {
-    title: 'Pickup codes',
-    body: 'Customers get a code and QR, watch the board, and collect when ready.',
-  },
-  {
-    title: 'Live stock',
-    body: 'Recipes deduct ingredients with every order and warn before you run out.',
-  },
-];
+export async function generateMetadata(): Promise<Metadata> {
+  const site = await findSite();
+  if (!site) return {};
+  const { title, description } = describeSite(site);
+  return {
+    title: { absolute: title },
+    description,
+    alternates: { canonical: '/' },
+    openGraph: {
+      title,
+      description,
+      url: '/',
+      siteName: site.name,
+      locale: 'en_IN',
+      type: 'website',
+      images: [{ url: shareImage(site), width: 1200, height: 630, alt: site.name }],
+    },
+    twitter: { card: 'summary_large_image' },
+  };
+}
 
-export default function HomePage() {
+const shareImage = (site: PublicSiteDto) =>
+  site.content.hero.image ? siteShareImage(site.content.hero.image, site.mediaBase) : '/share.png';
+
+export default async function HomePage() {
+  const site = await findSite();
+  if (!site) return (await isRootAddress()) ? <ProductHome /> : notFound();
   return (
-    <main className="mx-auto flex max-w-5xl flex-col gap-16 px-6 py-20">
-      <section className="flex flex-col items-start gap-6">
-        <span className="rounded-full bg-secondary px-3 py-1 text-xs font-medium text-secondary-foreground">
-          Pilot in progress
-        </span>
-        <h1 className="max-w-2xl text-4xl font-semibold tracking-tight sm:text-6xl">
-          Run your café, not your paperwork.
-        </h1>
-        <p className="max-w-xl text-lg text-muted-foreground">
-          Orders, GST billing, pickup tracking and live stock in one place, built for coffee shops
-          and small restaurants in India.
-        </p>
-        <Button size="lg" disabled>
-          Coming soon
-        </Button>
-      </section>
-
-      <section className="grid gap-4 sm:grid-cols-3">
-        {features.map((f) => (
-          <Card key={f.title}>
-            <CardHeader>
-              <CardTitle>{f.title}</CardTitle>
-            </CardHeader>
-            <CardContent className="text-sm text-muted-foreground">{f.body}</CardContent>
-          </Card>
-        ))}
-      </section>
-    </main>
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: restaurantJsonLd(site, await siteOrigin()) }}
+      />
+      <Landing site={site} />
+    </>
   );
 }

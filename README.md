@@ -176,6 +176,17 @@ From then on every order takes its ingredients, and a cancelled order puts them 
 
 **How it stays right:** every change is a row in `stock_movements`, which the app can't edit or delete; `stock_levels` is the running total. Always go through `StockService.apply` inside your transaction and call `announce` after it. A nightly job compares the two. Sold-out is worked out on each read (`StockAvailabilityService`), never stored.
 
+## Café website
+
+Each café's address (http://demo.localhost:3000) opens its own landing page. Staff who can edit settings change it under _Website_ in the dashboard, with a live preview: colours, headline font, photos, story, featured items, guest quotes, links, search texts and policies.
+
+- **Nothing is required.** The address, hours and FSSAI number come from _Outlets & GST_, and featured items from the menu. Empty parts aren't shown.
+- **Pictures** are resized on upload (480, 960 and 1920 px WebP, and a JPEG for link previews). Files that are no longer used are deleted on publish.
+- **Policies** (`/privacy`, `/terms`, `/refunds`) appear once they are written. The starting texts are not legal advice.
+- **For search engines:** titles, share image, `sitemap.xml`, `robots.txt` and schema.org `Restaurant` data, all per café.
+
+**In the code:** `packages/shared/src/site.ts` holds the content model, `apps/web/src/components/landing.tsx` the template (used by the page and the preview). Server pages read the café from the hostname through `apps/web/src/lib/site.ts`. The fonts are downloaded from Google when the website is built, so the build needs internet access; visitors never contact Google for them.
+
 ## Notes
 
 - Local S3 storage is SeaweedFS (`docker/seaweedfs/s3.json` holds the local-only keys): the MinIO image is no longer published on Docker Hub.

@@ -6,14 +6,12 @@ import {
   DIET_LABELS,
   DIET_TYPES,
   IMAGE_CONTENT_TYPES,
-  IMAGE_MAX_BYTES,
   MENU_CHANNELS,
   formatINR,
   type CategoryDto,
   type MenuItemDto,
   type ModifierGroupDto,
   type TaxClassDto,
-  type UploadTicketDto,
 } from '@brewops/shared';
 import {
   Alert,
@@ -35,6 +33,7 @@ import { DietMark, parseRupees, rupeesText } from '@/components/menu-bits';
 import { PageHeader, Spinner } from '@/components/no-access';
 import { api, del, errorMessage, patch, post, put } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { uploadPicture } from '@/lib/upload';
 
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
 
@@ -508,25 +507,11 @@ function PhotoCard({ item, editable }: { item: MenuItemDto; editable: boolean })
 
   async function upload(file: File) {
     setError(null);
-    if (!(IMAGE_CONTENT_TYPES as readonly string[]).includes(file.type))
-      return setError('Choose a JPG, PNG or WebP picture');
-    if (file.size > IMAGE_MAX_BYTES) return setError('Pictures can be at most 5 MB');
     try {
       setStatus('Uploading…');
-      const ticket = await post<UploadTicketDto>(`/menu/items/${item.id}/image-upload`, {
-        contentType: file.type,
-        size: file.size,
-      });
-      const res = await fetch(ticket.uploadUrl, {
-        method: 'PUT',
-        headers: ticket.headers,
-        body: file,
-      });
-      if (!res.ok) throw new Error('The upload was refused. Try again.');
+      const uploadKey = await uploadPicture(file, `/menu/items/${item.id}/image-upload`);
       setStatus('Processing…');
-      const updated = await put<MenuItemDto>(`/menu/items/${item.id}/image`, {
-        uploadKey: ticket.key,
-      });
+      const updated = await put<MenuItemDto>(`/menu/items/${item.id}/image`, { uploadKey });
       setImage(updated.image);
       await queryClient.invalidateQueries({ queryKey: ['menu'] });
     } catch (err) {

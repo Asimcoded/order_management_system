@@ -10,11 +10,9 @@ import {
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import {
-  Global,
   Inject,
   Injectable,
   Logger,
-  Module,
   OnModuleDestroy,
   OnModuleInit,
   ServiceUnavailableException,
@@ -179,7 +177,3 @@ export class StorageService implements OnModuleInit, OnModuleDestroy {
     return { client: this.client, signer: this.signer, bucket: this.bucket };
   }
 }
-
-@Global()
-@Module({ providers: [StorageService], exports: [StorageService] })
-export class StorageModule {}

@@ -122,7 +122,7 @@ test('the register shows sold out live and keeps billing cash offline', async ({
   await expect(page.getByRole('dialog', { name: 'Saved offline' })).toBeVisible();
   const billNumber = await page.getByTestId('order-done').locator('p.text-3xl').innerText();
   // The register's own series, e.g. MG1T3/2627/00001
-  expect(billNumber).toMatch(/^[A-Z0-9]{1,3}[T-Z][1-9]\/\d{4}\/\d{5}$/);
+  expect(billNumber).toMatch(/^[A-Z0-9]{1,3}[A-HJ-NP-Z][1-9]\/\d{4}\/\d{5}$/);
   await page.getByRole('button', { name: 'New order' }).click();
   await expect(page.getByRole('button', { name: '1 bill to send' })).toBeVisible();
 

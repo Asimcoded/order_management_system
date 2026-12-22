@@ -37,7 +37,16 @@ export function slugify(name: string): string {
 }
 
 /** The website shows an outlet at /{slug}, next to these pages */
-const WEBSITE_PAGES = new Set(['account', 'api', 'order', 'track']);
+const WEBSITE_PAGES = new Set([
+  'account',
+  'api',
+  'order',
+  'preview',
+  'privacy',
+  'refunds',
+  'terms',
+  'track',
+]);
 
 /** Data for a new outlet row (used by the outlets API and by café creation). */
 export async function outletCreateData(

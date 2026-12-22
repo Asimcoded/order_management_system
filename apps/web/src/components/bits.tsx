@@ -2,9 +2,9 @@ import type { PublicMenuItemDto } from '@brewops/shared';
 import { cn } from '@brewops/ui';
 
 const DIET = {
-  VEG: ['Veg', 'border-green-700 text-green-700'],
-  EGG: ['Contains egg', 'border-amber-700 text-amber-700'],
-  NON_VEG: ['Non-veg', 'border-red-800 text-red-800'],
+  VEG: ['Veg', 'border-green-700 text-green-700 dark:text-green-400'],
+  EGG: ['Contains egg', 'border-amber-700 text-amber-700 dark:text-amber-400'],
+  NON_VEG: ['Non-veg', 'border-red-800 text-red-800 dark:text-red-400'],
 } as const;
 
 /** The square mark every Indian menu carries (FSSAI) */

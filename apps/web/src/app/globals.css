@@ -1,2 +1,55 @@
 @import 'tailwindcss';
 @import '@brewops/ui/styles.css';
+
+:root {
+  --brand: #6b4226;
+  --brand-foreground: #ffffff;
+  --display: var(--f-anek);
+  --display-weight: 700;
+  --display-tracking: -0.025em;
+}
+/* The café's choice of headline letters */
+.font-modern {
+  --display: var(--f-anek);
+  --display-weight: 700;
+  --display-tracking: -0.025em;
+}
+.font-classic {
+  --display: var(--f-rozha);
+  --display-weight: 400;
+  --display-tracking: -0.01em;
+}
+.font-friendly {
+  --display: var(--f-baloo);
+  --display-weight: 700;
+  --display-tracking: -0.02em;
+}
+
+@theme inline {
+  --font-sans: var(--f-anek), ui-sans-serif, system-ui, sans-serif;
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+}
+
+@utility display {
+  font-family: var(--display), ui-serif, serif;
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+  text-wrap: balance;
+}
+
+/* The one moment of motion: the price board is written, line by line, as the page opens */
+@media (prefers-reduced-motion: no-preference) {
+  .board > li {
+    animation: board-line 420ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+    animation-delay: calc(120ms + var(--line) * 70ms);
+  }
+  @keyframes board-line {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+    to {
+      clip-path: inset(0 0 0 0);
+    }
+  }
+}

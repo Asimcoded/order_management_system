@@ -345,14 +345,20 @@ Needs: P3.
 
 ## Phase 7 — Café landing website (1 week, can run in parallel)
 
-- [ ] **P7-01 Site content model** — per café: hero, about, featured items (linked to menu), gallery, testimonials, hours, map, contact, social links, theme colours, fonts.
-- [ ] **P7-02 Themeable template** — modern, aesthetic, mobile-first, subtle animations, light/dark, FSSAI number in footer, "Order online" CTA.
-- [ ] **P7-03 Content editor** — dashboard screen with live preview and image uploads.
-- [ ] **P7-04 SEO** — per-café metadata, Open Graph images, sitemap, robots, JSON-LD `Restaurant` schema.
+- [x] **P7-01 Site content model** — per café: hero, about, featured items (linked to menu), gallery, testimonials, hours, map, contact, social links, theme colours, fonts.
+  Note: Address, hours and FSSAI number come from the outlets; what a café leaves empty is left out or filled from its menu. Three headline fonts to choose from. The map loads only when a visitor opens it.
+- [x] **P7-02 Themeable template** — modern, aesthetic, mobile-first, subtle animations, light/dark, FSSAI number in footer, "Order online" CTA.
+  Note: Without a main photo, the menu is shown there as a price board. The theme also applies to the menu, checkout and tracker. A brand colour that is hard to read is darkened by itself.
+- [x] **P7-03 Content editor** — dashboard screen with live preview and image uploads.
+  Note: Changes go live with Publish. Two people editing at once can’t overwrite each other.
+- [x] **P7-04 SEO** — per-café metadata, Open Graph images, sitemap, robots, JSON-LD `Restaurant` schema.
   Tests: TC-WEB-02.
-- [ ] **P7-05 Performance & accessibility** — optimised images, Lighthouse ≥ 90 (performance, accessibility, SEO) on mobile.
+  Note: The menu page is now in the HTML from the server, so search engines can read it.
+- [x] **P7-05 Performance & accessibility** — optimised images, Lighthouse ≥ 90 (performance, accessibility, SEO) on mobile.
   Tests: TC-WEB-01, TC-WEB-03.
+  Note: Measured on a local production build: performance 99–100, accessibility 96–100, SEO 100. Measure again on the real server.
 - [ ] **P7-06 Pilot café content** — real photos, copy and brand colours.
+  Note: waiting for the café’s photos, texts and policies (docs/THINGS_TO_GATHER.md). Enter them under Website in the dashboard.
 
 ---
 

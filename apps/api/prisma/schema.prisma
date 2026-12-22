@@ -243,6 +243,8 @@ model Tenant {
   stockTransfers     StockTransfer[]
   stockTransferLines StockTransferLine[]
 
+  site Site?
+
   @@map("tenants")
 }
 
@@ -1549,4 +1551,20 @@ model StockTransferLine {
   @@unique([transferId, ingredientId])
   @@index([tenantId])
   @@map("stock_transfer_lines")
+}
+
+/// The café's landing website (Phase 7). `content` is SiteContent from @brewops/shared.
+model Site {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  tenantId    String   @unique @map("tenant_id") @db.Uuid
+  content     Json
+  /// Goes up with every save, so two editors can't overwrite each other
+  version     Int
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@map("sites")
 }

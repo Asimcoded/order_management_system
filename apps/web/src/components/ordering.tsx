@@ -33,11 +33,23 @@ function closedReason(outlet: PublicMenuDto['outlet'], table: boolean): string |
 }
 
 /** Menu and checkout for pickup (/{outlet}) and for a table (/{outlet}/t/{code}). */
-export function Ordering({ outlet: slug, tableCode }: { outlet: string; tableCode?: string }) {
+export function Ordering({
+  outlet: slug,
+  tableCode,
+  initialMenu,
+  title,
+}: {
+  outlet: string;
+  tableCode?: string;
+  initialMenu?: PublicMenuDto;
+  /** The café's name; without it, the outlet's */
+  title?: string;
+}) {
   const table = useApi<PublicTableDto>(tableCode ? `/tables/${tableCode}` : null);
   const menu = useApi<PublicMenuDto>(
     `/outlets/${slug}/menu?channel=${tableCode ? 'TABLE' : 'ONLINE'}`,
     REFRESH_MS,
+    initialMenu,
   );
   const cart = useCart(cartKey(slug, tableCode), menu.data);
   const router = useRouter();
@@ -90,6 +102,7 @@ export function Ordering({ outlet: slug, tableCode }: { outlet: string; tableCod
   }
   return (
     <MenuView
+      title={title ?? cafe.name}
       menu={menu.data}
       tableName={table.data?.table ?? null}
       closed={closed}
@@ -100,12 +113,14 @@ export function Ordering({ outlet: slug, tableCode }: { outlet: string; tableCod
 }
 
 function MenuView({
+  title,
   menu,
   tableName,
   closed,
   cart,
   onCheckout,
 }: {
+  title: string;
   menu: PublicMenuDto;
   tableName: string | null;
   closed: string | null;
@@ -137,17 +152,24 @@ function MenuView({
     <main className={cn('mx-auto max-w-3xl px-4', cart.count > 0 ? 'pb-32' : 'pb-12')}>
       <header className="flex items-start justify-between gap-4 pt-8 pb-5">
         <div>
-          <h1 className="text-3xl font-semibold tracking-tight">{menu.outlet.name}</h1>
+          <h1 className="display text-4xl leading-tight">{title}</h1>
           <p className="mt-1 text-muted-foreground">
             {tableName ? `Ordering for ${tableName}` : `Pickup in ${menu.outlet.city}`}
           </p>
         </div>
-        <Link
-          href="/account"
-          className="flex min-h-11 items-center px-2 text-sm font-medium underline underline-offset-4"
+        <nav
+          aria-label="Website"
+          className="flex shrink-0 text-sm font-medium underline underline-offset-4"
         >
-          Account
-        </Link>
+          {!tableName && (
+            <Link href="/" className="flex min-h-11 items-center px-2">
+              Home
+            </Link>
+          )}
+          <Link href="/account" className="flex min-h-11 items-center px-2">
+            Account
+          </Link>
+        </nav>
       </header>
 
       {closed && (
@@ -278,7 +300,12 @@ function MenuRow({
         onClick={onOpen}
         className="flex w-full items-start gap-4 py-4 text-left focus-visible:outline-2 focus-visible:outline-ring"
       >
-        <span className={cn('flex min-w-0 flex-1 flex-col gap-1', !available && 'opacity-60')}>
+        <span
+          className={cn(
+            'flex min-w-0 flex-1 flex-col gap-1',
+            !available && 'text-muted-foreground',
+          )}
+        >
           <span className="flex items-center gap-2 font-medium">
             <DietMark diet={item.dietType} />
             <span className="min-w-0 break-words">{item.name}</span>

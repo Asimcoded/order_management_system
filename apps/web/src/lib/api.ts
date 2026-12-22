@@ -44,10 +44,11 @@ export async function api<T>(
 }
 
 /** Loads something, and again every `everyMs` and when the page is looked at again. */
-export function useApi<T>(path: string | null, everyMs?: number) {
-  const [state, setState] = useState<{ path: string | null; data?: T; error?: ApiError }>({
-    path: null,
-  });
+export function useApi<T>(path: string | null, everyMs?: number, initial?: T) {
+  const [state, setState] = useState<{ path: string | null; data?: T; error?: ApiError }>(
+    // What the server already put in the page
+    initial === undefined ? { path: null } : { path, data: initial },
+  );
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {

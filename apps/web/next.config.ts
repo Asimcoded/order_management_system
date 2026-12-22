@@ -17,6 +17,15 @@ const nextConfig: NextConfig = {
   turbopack: { root: repoRoot },
   // Socket.IO's path ends with a slash (/api/socket.io/); Next would 308-redirect it away
   skipTrailingSlashRedirect: true,
+  /** Nobody may put a café's pages in a frame, except /preview, which the dashboard's editor shows */
+  async headers() {
+    return [
+      {
+        source: '/((?!preview$).*)',
+        headers: [{ key: 'Content-Security-Policy', value: "frame-ancestors 'self'" }],
+      },
+    ];
+  },
   /** Same-origin API in development, mirroring Caddy in production (see dashboard/next.config.ts). */
   async rewrites() {
     const api = process.env.API_INTERNAL_URL ?? 'http://localhost:4000';

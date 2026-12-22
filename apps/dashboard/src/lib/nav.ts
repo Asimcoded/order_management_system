@@ -16,6 +16,7 @@ const CAFE_NAV: NavItem[] = [
   { href: '/shifts', label: 'Shifts', permission: 'reports.staff' },
   { href: '/menu', label: 'Menu', permission: 'menu.view' },
   { href: '/stock', label: 'Stock', permission: 'stock.view_live' },
+  { href: '/website', label: 'Website', permission: 'settings.view' },
   { href: '/users', label: 'Staff', permission: 'users.view' },
   { href: '/roles', label: 'Roles & permissions', permission: 'roles.view' },
   { href: '/settings/outlets', label: 'Outlets & GST', permission: 'settings.view' },

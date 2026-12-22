@@ -55,4 +55,5 @@ export const TENANT_MODELS: ReadonlySet<string> = new Set([
   'StockCountLine',
   'StockTransfer',
   'StockTransferLine',
+  'Site',
 ]);
