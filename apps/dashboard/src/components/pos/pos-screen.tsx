@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  STOCK_EVENTS,
   BillError,
   formatINR,
   type BuyerInput,
@@ -99,7 +100,12 @@ export function PosScreen() {
 
   // Sold out / back on: the menu on the counter updates at once (TC-MENU-05)
   useLiveRoom('stock', outletId, {
-    onMessage: () => void queryClient.invalidateQueries({ queryKey: ['pos-config'] }),
+    onMessage: (message) => {
+      // Every sale moves stock; only what can be sold matters here
+      if (message.event !== STOCK_EVENTS.availability) return;
+      void queryClient.invalidateQueries({ queryKey: ['pos-config'] });
+    },
+    onResync: () => void queryClient.invalidateQueries({ queryKey: ['pos-config'] }),
   });
 
   const [cart, setCart] = useState<Cart>(emptyCart);

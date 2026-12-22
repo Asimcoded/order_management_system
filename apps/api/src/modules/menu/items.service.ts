@@ -6,6 +6,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { STOCK_EVENTS } from '@brewops/shared';
 import type {
   AvailabilityInput,
   MenuItemDto,
@@ -23,12 +24,11 @@ import { PrismaService, type TransactionClient } from '../prisma/prisma.service'
 import { PermissionResolverService } from '../rbac/permission-resolver.service';
 import { EventsService, rooms } from '../realtime/events.service';
 import { MenuCacheService } from './menu-cache.service';
-import { isSoldOut, requirePermission } from './menu-rules';
+import { ignoresStock, isSoldOut, requirePermission } from './menu-rules';
 import { ITEM_INCLUDE, toItemDto, type ItemRow } from './menu.mappers';
+import { StockAvailabilityService } from './stock-availability.service';
 
 const DUPLICATE = 'This category already has an item with this name';
-
-export const AVAILABILITY_EVENT = 'menu_item.availability_changed';
 
 @Injectable()
 export class ItemsService {
@@ -38,6 +38,7 @@ export class ItemsService {
     private readonly cache: MenuCacheService,
     private readonly events: EventsService,
     private readonly resolver: PermissionResolverService,
+    private readonly stock: StockAvailabilityService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -50,11 +51,11 @@ export class ItemsService {
       include: ITEM_INCLUDE,
       orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
     });
-    return items.map((i) => this.dto(i));
+    return this.dtos(items);
   }
 
   async get(id: string): Promise<MenuItemDto> {
-    return this.dto(await this.find(id, { archived: 'any' }));
+    return (await this.dtos([await this.find(id, { archived: 'any' })]))[0]!;
   }
 
   async create(input: MenuItemInput): Promise<MenuItemDto> {
@@ -84,7 +85,7 @@ export class ItemsService {
    */
   async update(id: string, patch: UpdateMenuItemInput): Promise<MenuItemDto> {
     const existing = await this.find(id);
-    const before = this.dto(existing);
+    const before = (await this.dtos([existing]))[0]!;
     const tenantId = requestContext.require().tenantId!;
     await this.checkReferences(patch);
 
@@ -172,7 +173,8 @@ export class ItemsService {
 
   /**
    * Sold out / back on (TASKS P2-04). With an outlet: only that outlet. Without: every outlet,
-   * which also clears outlets' own switches so the whole café follows it.
+   * which also clears outlets' own switches so the whole café follows it. Switched on although
+   * stock says it can't be made: that choice wins until it can be made again (TC-STK-08).
    */
   async setAvailability(ids: string[], input: AvailabilityInput): Promise<MenuItemDto[]> {
     await this.checkOutletScope(input.outletId, 'menu.toggle_availability');
@@ -182,10 +184,12 @@ export class ItemsService {
     });
     if (items.length !== new Set(ids).size) throw new NotFoundException('Menu item not found');
     const tenantId = requestContext.require().tenantId!;
+    const out = await this.stock.outByItem();
 
     await this.prisma.transaction(async (tx) => {
       if (input.outletId) {
         for (const item of items) {
+          const ignoreStock = input.isAvailable && !!out.get(item.id)?.includes(input.outletId);
           await tx.outletMenuOverride.upsert({
             where: { outletId_menuItemId: { outletId: input.outletId, menuItemId: item.id } },
             create: {
@@ -193,8 +197,9 @@ export class ItemsService {
               outletId: input.outletId,
               menuItemId: item.id,
               isAvailable: input.isAvailable,
+              ignoreStock,
             },
-            update: { isAvailable: input.isAvailable },
+            update: { isAvailable: input.isAvailable, ignoreStock },
           });
         }
       } else {
@@ -204,8 +209,17 @@ export class ItemsService {
         });
         await tx.outletMenuOverride.updateMany({
           where: { menuItemId: { in: ids } },
-          data: { isAvailable: null },
+          data: { isAvailable: null, ignoreStock: false },
         });
+        for (const menuItemId of input.isAvailable ? ids : []) {
+          for (const outletId of out.get(menuItemId) ?? []) {
+            await tx.outletMenuOverride.upsert({
+              where: { outletId_menuItemId: { outletId, menuItemId } },
+              create: { tenantId, outletId, menuItemId, ignoreStock: true },
+              update: { ignoreStock: true },
+            });
+          }
+        }
       }
       for (const item of items) {
         await this.audit.record(
@@ -232,14 +246,16 @@ export class ItemsService {
         ).map((o) => o.id);
     for (const item of updated) {
       for (const outletId of outlets) {
-        await this.events.publish(rooms.outletStock(outletId), AVAILABILITY_EVENT, {
+        await this.events.publish(rooms.outletStock(outletId), STOCK_EVENTS.availability, {
           menuItemId: item.id,
           outletId,
-          isAvailable: !isSoldOut(item, outletId),
+          isAvailable:
+            !isSoldOut(item, outletId) &&
+            (ignoresStock(item, outletId) || !out.get(item.id)?.includes(outletId)),
         });
       }
     }
-    return updated.map((i) => this.dto(i));
+    return this.dtos(updated);
   }
 
   /** One outlet's own price (TC-MENU-08) and/or sold-out switch; nulls follow the menu. */
@@ -331,8 +347,9 @@ export class ItemsService {
     return item;
   }
 
-  private dto(item: ItemRow): MenuItemDto {
-    return toItemDto(item, this.env.MEDIA_PUBLIC_URL);
+  private async dtos(items: ItemRow[]): Promise<MenuItemDto[]> {
+    const out = await this.stock.outByItem();
+    return items.map((i) => toItemDto(i, this.env.MEDIA_PUBLIC_URL, out.get(i.id) ?? []));
   }
 
   private async changed(action: string, entityId: string | null, before: unknown, after: unknown) {

@@ -308,6 +308,7 @@
 | TC-E2E-03 | Customer opens tracker for that order → kitchen marks READY → counter scans QR | Tracker turns "Ready"; order COMPLETED; TV board clears the code |
 | TC-E2E-04 | Customer on web: browse → cart → OTP → pay (Razorpay test) | Redirect to tracker; POS rings with the new order; invoice issued |
 | TC-E2E-05 | Table QR (table 5) → order → pay at counter | Order shows "Table 5"; cashier settles it; invoice issued |
+| TC-E2E-06 | Owner adds an ingredient, recipe and count → the counter sells the last portion → stock in → purchase order received in two parts | Item sells out on the POS by itself, low-stock message; "available" by hand wins; back on after the delivery; stock adds up |
 
 ## 21. SaaS (Stage C) — `TC-SAAS`
 

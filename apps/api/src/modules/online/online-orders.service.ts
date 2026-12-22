@@ -30,6 +30,7 @@ import { isUniqueViolation } from '../../common/prisma-errors';
 import { RateLimiterService } from '../../common/security/rate-limiter.service';
 import type { Customer, Outlet } from '../../generated/prisma/client';
 import { AuditService } from '../audit/audit.service';
+import { StockService, type StockEffect } from '../inventory/stock.service';
 import { MenuPricingService } from '../menu/menu-pricing.service';
 import { businessDate } from '../orders/business-date';
 import { AUTO_ACCEPTED, orderRow, type HistoryStep } from '../orders/order-row';
@@ -57,6 +58,7 @@ export class OnlineOrdersService {
     private readonly pickup: PickupService,
     private readonly limiter: RateLimiterService,
     private readonly audit: AuditService,
+    private readonly stock: StockService,
   ) {}
 
   async quote(input: PublicQuoteInput): Promise<PublicQuoteDto> {
@@ -142,6 +144,8 @@ export class OnlineOrdersService {
     ];
     const tenantId = ctx.tenantId!;
     const pickupCode = await this.pickup.freeCode(businessDate(at));
+    const uses = payOnline ? new Map<string, number>() : await this.stock.usage(input.lines);
+    let taken: StockEffect | null = null;
     let orderId: string;
     try {
       orderId = await this.prisma.transaction(async (tx) => {
@@ -184,6 +188,7 @@ export class OnlineOrdersService {
           },
           tx,
         );
+        taken = await this.stock.take(tx, outlet.id, uses, order.id);
         return order.id;
       }, BILLING_TX);
     } catch (error) {
@@ -196,6 +201,7 @@ export class OnlineOrdersService {
       throw error;
     }
 
+    await this.stock.announce(taken);
     if (!payOnline) {
       await this.inOutlet(outlet.id, async () =>
         this.orders.publish(ORDER_EVENTS.created, await this.orders.get(orderId)),

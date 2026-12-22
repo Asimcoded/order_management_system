@@ -314,25 +314,32 @@ Needs: P4, G-08, G-09.
 
 Needs: P3.
 
-- [ ] **P6-01 Inventory schema** — `ingredients`, `units`, `recipe_lines`, `stock_levels` (with `version`), `stock_movements`, `suppliers`, `purchase_orders`, `po_lines`, `stock_counts`.
-- [ ] **P6-02 Units & conversions** — kg↔g, l↔ml, pcs; recipes and purchases in different units.
+- [x] **P6-01 Inventory schema** — `ingredients`, `units`, `recipe_lines`, `stock_levels` (with `version`), `stock_movements`, `suppliers`, `purchase_orders`, `po_lines`, `stock_counts`.
+- [x] **P6-02 Units & conversions** — kg↔g, l↔ml, pcs; recipes and purchases in different units.
   Tests: TC-STK-01.
-- [ ] **P6-03 Ingredients & recipes UI** — recipes per item, variant and modifier (Large latte uses more milk; oat-milk modifier swaps milk).
-- [ ] **P6-04 Auto deduction** — on `PLACED`, inside the order transaction, rows locked; reversal on cancel; movements reference the order.
+- [x] **P6-03 Ingredients & recipes UI** — recipes per item, variant and modifier (Large latte uses more milk; oat-milk modifier swaps milk).
+  Note: An add-on can also take the place of an ingredient: oat milk uses as much as that size would have used of milk.
+- [x] **P6-04 Auto deduction** — on `PLACED`, inside the order transaction, rows locked; reversal on cancel; movements reference the order.
   Tests: TC-STK-02…05.
-- [ ] **P6-05 Low-stock alerts** — per-ingredient reorder level, socket + notification, de-duplicated until restocked.
+  Note: Orders waiting for an online payment take nothing until they are paid. Stock may go below zero: a sale is never refused because the records are behind. Refunds after the order is done don’t put anything back.
+- [x] **P6-05 Low-stock alerts** — per-ingredient reorder level, socket + notification, de-duplicated until restocked.
   Tests: TC-STK-06.
-- [ ] **P6-06 Auto-86** — mark menu items unavailable when an ingredient can't cover one portion, restore on restock, manual override wins.
+  Note: On screen and by email to everyone with “Stock alerts”.
+- [x] **P6-06 Auto-86** — mark menu items unavailable when an ingredient can't cover one portion, restore on restock, manual override wins.
   Tests: TC-STK-07, TC-STK-08.
-- [ ] **P6-07 Suppliers & purchase orders** — create PO, send (PDF/WhatsApp), receive fully/partially → stock in, weighted-average cost update.
+  Note: Only for ingredients that have been counted or received at that outlet. Sizes and add-ons sell out on their own too. Website and table orders must fit the stock as a whole; the counter only needs one portion.
+- [x] **P6-07 Suppliers & purchase orders** — create PO, send (PDF/WhatsApp), receive fully/partially → stock in, weighted-average cost update.
   Tests: TC-STK-09.
-- [ ] **P6-08 Wastage & stock counts** — wastage with reason, physical count → adjustment movements, variance report; requires `inventory.adjust_stock`, audited.
+  Note: Print / save as PDF, or open the order in WhatsApp. No email to suppliers.
+- [x] **P6-08 Wastage & stock counts** — wastage with reason, physical count → adjustment movements, variance report; requires `inventory.adjust_stock`, audited.
   Tests: TC-STK-10.
-- [ ] **P6-09 Outlet transfers** — out at source, in at destination, in-transit state.
+  Note: The first count of an ingredient is its opening stock.
+- [x] **P6-09 Outlet transfers** — out at source, in at destination, in-transit state.
   Tests: TC-STK-11.
-- [ ] **P6-10 Live stock dashboard** — levels with OK/low/out colours, today's usage, real-time updates.
-- [ ] **P6-11 Ledger consistency job** — nightly: `stock_levels` = sum of `stock_movements`; alert on mismatch.
+- [x] **P6-10 Live stock dashboard** — levels with OK/low/out colours, today's usage, real-time updates.
+- [x] **P6-11 Ledger consistency job** — nightly: `stock_levels` = sum of `stock_movements`; alert on mismatch.
   Tests: TC-STK-12.
+  Note: At 5:30 am. A wrong level is also set right from the history.
 
 ---
 

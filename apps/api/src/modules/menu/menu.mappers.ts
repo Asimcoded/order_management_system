@@ -5,7 +5,9 @@ import { imageUrls } from './menu-rules';
 export const ITEM_INCLUDE = {
   variants: { where: { archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
   modifierGroups: { orderBy: { sortOrder: 'asc' }, select: { modifierGroupId: true } },
-  overrides: { select: { outletId: true, pricePaise: true, isAvailable: true } },
+  overrides: {
+    select: { outletId: true, pricePaise: true, isAvailable: true, ignoreStock: true },
+  },
 } satisfies Prisma.MenuItemInclude;
 
 export type ItemRow = Prisma.MenuItemGetPayload<{ include: typeof ITEM_INCLUDE }>;
@@ -33,7 +35,11 @@ export function toCategoryDto(c: CategoryRow, itemCount: number): CategoryDto {
   };
 }
 
-export function toItemDto(i: ItemRow, mediaBase: string | undefined): MenuItemDto {
+export function toItemDto(
+  i: ItemRow,
+  mediaBase: string | undefined,
+  stockOutOutletIds: string[],
+): MenuItemDto {
   return {
     id: i.id,
     categoryId: i.categoryId,
@@ -60,6 +66,7 @@ export function toItemDto(i: ItemRow, mediaBase: string | undefined): MenuItemDt
     })),
     modifierGroupIds: i.modifierGroups.map((g) => g.modifierGroupId),
     overrides: i.overrides,
+    stockOutOutletIds,
     archivedAt: i.archivedAt?.toISOString() ?? null,
   };
 }

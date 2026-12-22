@@ -11,6 +11,7 @@ import { AuthModule } from './modules/auth/auth.module';
 import { AuthGuard } from './modules/auth/auth.guard';
 import { CoreModule } from './modules/core.module';
 import { HealthModule } from './modules/health/health.module';
+import { InventoryModule } from './modules/inventory/inventory.module';
 import { JobsModule } from './modules/jobs/jobs.service';
 import { MailModule } from './modules/mail/mail.service';
 import { MenuModule } from './modules/menu/menu.module';
@@ -76,6 +77,7 @@ import { TenancyModule } from './modules/tenancy/tenancy.module';
     AuditModule,
     PlatformModule,
     MenuModule,
+    InventoryModule,
     TablesModule,
     OrdersModule,
   ],

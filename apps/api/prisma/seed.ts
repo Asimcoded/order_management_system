@@ -205,6 +205,7 @@ async function seedDemoCafe() {
   }
 
   await seedDemoMenu(tenant.id, outlet.id);
+  await seedDemoInventory(tenant.id, outlet.id);
 
   const roles = new Map<string, string>();
   for (const template of CAFE_ROLE_TEMPLATES) {
@@ -417,6 +418,113 @@ async function seedDemoMenu(tenantId: string, outletId: string) {
     })),
   });
   console.log('✓ demo menu (3 categories, 9 items) and tables T1–T6');
+}
+
+/** Ingredients, stock and recipes for the sample menu, only if the demo café has none yet. */
+async function seedDemoInventory(tenantId: string, outletId: string) {
+  if (await prisma.ingredient.count({ where: { tenantId } })) {
+    console.log('- demo inventory already present');
+    return;
+  }
+  // name, unit, on hand, reorder level, paise per unit
+  const stock = [
+    ['Coffee beans', 'G', 5000, 1000, 90],
+    ['Milk', 'ML', 20000, 5000, 6.4],
+    ['Oat milk', 'ML', 6000, 1000, 28],
+    ['Almond milk', 'ML', 4000, 1000, 30],
+    ['Paper cup', 'PCS', 400, 100, 350],
+    ['Eggs', 'PCS', 60, 12, 750],
+    ['Bread slices', 'PCS', 60, 12, 500],
+    ['Butter croissant', 'PCS', 24, 6, 4500],
+  ] as const;
+  const ids = new Map<string, string>();
+  for (const [name, unit, quantity, reorderLevel, costPaise] of stock) {
+    const { id } = await prisma.ingredient.create({
+      data: { tenantId, name, unit, reorderLevel, costPaise },
+    });
+    ids.set(name, id);
+    await prisma.stockLevel.create({
+      data: { tenantId, outletId, ingredientId: id, quantity, tracked: true, version: 1 },
+    });
+    await prisma.stockMovement.create({
+      data: {
+        tenantId,
+        outletId,
+        ingredientId: id,
+        change: quantity,
+        balanceAfter: quantity,
+        reason: 'OPENING',
+        costPaise,
+      },
+    });
+  }
+  const recipes: Record<string, [string, number][]> = {
+    Cappuccino: [
+      ['Coffee beans', 18],
+      ['Milk', 150],
+      ['Paper cup', 1],
+    ],
+    'Café latte': [
+      ['Coffee beans', 18],
+      ['Milk', 200],
+      ['Paper cup', 1],
+    ],
+    Americano: [
+      ['Coffee beans', 18],
+      ['Paper cup', 1],
+    ],
+    'South Indian filter coffee': [
+      ['Coffee beans', 15],
+      ['Milk', 100],
+    ],
+    'Masala omelette': [
+      ['Eggs', 2],
+      ['Bread slices', 2],
+    ],
+    'Butter croissant': [['Butter croissant', 1]],
+  };
+  const largeMilk: Record<string, number> = { Cappuccino: 220, 'Café latte': 300 };
+  const items = await prisma.menuItem.findMany({
+    where: { tenantId, archivedAt: null, name: { in: Object.keys(recipes) } },
+    include: { variants: { where: { archivedAt: null, name: 'Large' } } },
+  });
+  for (const item of items) {
+    await prisma.recipeLine.createMany({
+      data: recipes[item.name]!.map(([name, quantity]) => ({
+        tenantId,
+        menuItemId: item.id,
+        ingredientId: ids.get(name)!,
+        quantity,
+      })),
+    });
+    const quantity = largeMilk[item.name];
+    const large = item.variants[0];
+    if (quantity && large) {
+      await prisma.recipeLine.create({
+        data: { tenantId, variantId: large.id, ingredientId: ids.get('Milk')!, quantity },
+      });
+    }
+  }
+  const options = await prisma.modifier.findMany({
+    where: {
+      tenantId,
+      archivedAt: null,
+      name: { in: ['Oat milk', 'Almond milk', 'Espresso shot'] },
+    },
+  });
+  for (const option of options) {
+    const shot = option.name === 'Espresso shot';
+    await prisma.recipeLine.create({
+      data: {
+        tenantId,
+        modifierId: option.id,
+        ingredientId: ids.get(shot ? 'Coffee beans' : option.name)!,
+        quantity: shot ? 18 : 0,
+        replacesIngredientId: shot ? null : ids.get('Milk')!,
+      },
+    });
+  }
+  console.log('✓ demo inventory (8 ingredients, 6 recipes)');
 }
 
 async function main() {

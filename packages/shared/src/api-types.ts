@@ -207,6 +207,8 @@ export interface OutletOverrideDto {
   outletId: string;
   pricePaise: number | null;
   isAvailable: boolean | null;
+  /** Sold although stock says it can't be made, until it can again (a manager's choice) */
+  ignoreStock: boolean;
 }
 
 /** Dashboard view of an item, including internal fields (cost, tax class) */
@@ -231,6 +233,8 @@ export interface MenuItemDto {
   variants: VariantDto[];
   modifierGroupIds: string[];
   overrides: OutletOverrideDto[];
+  /** Outlets where the ingredients on hand don't make one portion (auto-86) */
+  stockOutOutletIds: string[];
   archivedAt: string | null;
 }
 

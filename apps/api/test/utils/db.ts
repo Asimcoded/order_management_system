@@ -14,9 +14,15 @@ export async function resetDatabase(): Promise<void> {
     `SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`,
   );
   if (rows.length) {
-    await ownerPool.query(
-      `TRUNCATE ${rows.map((r) => `"${r.tablename}"`).join(', ')} RESTART IDENTITY CASCADE`,
-    );
+    const truncate = () =>
+      ownerPool.query(
+        `TRUNCATE ${rows.map((r) => `"${r.tablename}"`).join(', ')} RESTART IDENTITY CASCADE`,
+      );
+    // The app's background jobs start with it and may be reading these tables at this moment
+    await truncate().catch((error: { code?: string }) => {
+      if (error.code !== '40P01') throw error; // deadlock_detected
+      return truncate();
+    });
   }
 }
 

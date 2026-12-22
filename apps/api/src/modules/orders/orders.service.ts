@@ -40,6 +40,7 @@ import { AuthService } from '../auth/auth.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { GatewayService, NOT_CONNECTED } from '../payments/gateway.service';
 import { InvoicesService } from '../billing/invoices.service';
+import { StockService, type StockEffect } from '../inventory/stock.service';
 import { MenuPricingService } from '../menu/menu-pricing.service';
 import { ShiftsService } from '../pos/shifts.service';
 import { PrismaService, type TransactionClient } from '../prisma/prisma.service';
@@ -90,6 +91,7 @@ export class OrdersService {
     private readonly pickup: PickupService,
     private readonly gateway: GatewayService,
     private readonly notifications: NotificationsService,
+    private readonly stock: StockService,
   ) {}
 
   // -------------------------------------------------------------------------
@@ -245,6 +247,11 @@ export class OrdersService {
     const tenantId = ctx.tenantId!;
     // Chosen before the transaction, which holds the outlet's order counter and must stay short
     const pickupCode = await this.pickup.freeCode(businessDate(at));
+    // Ingredients leave the shelf when the order is placed, not while it waits for its payment
+    const uses = input.awaitOnline
+      ? new Map<string, number>()
+      : await this.stock.usage(input.lines);
+    let taken: StockEffect | null = null;
     let orderId: string;
     try {
       orderId = await this.prisma.transaction(async (tx) => {
@@ -290,6 +297,7 @@ export class OrdersService {
           });
           if (invoice.conflict) conflicts.push(invoice.conflict);
         }
+        taken = await this.stock.take(tx, outletId, uses, order.id);
         if (conflicts.length) {
           await tx.order.update({
             where: { id: order.id },
@@ -341,6 +349,7 @@ export class OrdersService {
       throw error;
     }
 
+    await this.stock.announce(taken);
     const dto = await this.get(orderId);
     // An order still waiting for its payment isn't news for the kitchen yet
     await this.publish(input.awaitOnline ? ORDER_EVENTS.updated : ORDER_EVENTS.created, dto);
@@ -439,7 +448,6 @@ export class OrdersService {
     await this.prisma.transaction(async (tx) => {
       await this.move(tx, order, to, ctx.userId ?? null);
     });
-    // Stock deduction arrives with Phase 6
     const dto = await this.get(id);
     await this.publish(ORDER_EVENTS.statusChanged, dto);
     return dto;
@@ -504,7 +512,7 @@ export class OrdersService {
     const paidOnline = order.payments
       .filter((p) => p.kind === 'PAYMENT' && p.method === 'ONLINE')
       .reduce((sum, p) => sum + p.amountPaise, 0);
-    await this.prisma.transaction(async (tx) => {
+    const returned = await this.prisma.transaction(async (tx) => {
       await this.move(tx, order, 'CANCELLED', ctx.userId ?? null, reason, {
         cancelReason: reason,
         ...(order.paidPaise > 0
@@ -555,7 +563,9 @@ export class OrdersService {
         },
         tx,
       );
+      return this.stock.giveBack(tx, order);
     });
+    await this.stock.announce(returned);
     await this.gateway.closeIntents(order.id);
     if (paidOnline > 0) await this.gateway.sendRefunds({ orderId: order.id });
     const dto = await this.get(id);
@@ -599,7 +609,9 @@ export class OrdersService {
     payment: { id: string; amountPaise: number; currency: string },
   ): Promise<'PAID' | 'DUPLICATE' | 'UNNEEDED' | 'MISMATCH'> {
     const at = new Date();
+    const uses = await this.usageOfOrder(intent.orderId);
     let placed = false;
+    let taken: StockEffect | null = null;
     const result = await this.prisma.transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM orders WHERE id = ${intent.orderId}::uuid FOR UPDATE`;
       const { gatewayPaymentId } = await tx.paymentIntent.findFirstOrThrow({
@@ -694,6 +706,7 @@ export class OrdersService {
       });
       if (placed) await this.writeHistory(tx, order.id, steps, at);
       await this.invoices.issue(tx, order, { at });
+      if (placed) taken = await this.stock.take(tx, order.outletId, uses, order.id);
       await this.audit.record(
         {
           action: 'order.paid_online',
@@ -707,6 +720,7 @@ export class OrdersService {
     }, BILLING_TX);
 
     if (result === 'DUPLICATE') return result;
+    await this.stock.announce(taken);
     if (result === 'PAID') await this.gateway.closeIntents(intent.orderId);
     if (result === 'UNNEEDED') await this.gateway.sendRefunds({ orderId: intent.orderId });
     const dto = await this.get(intent.orderId);
@@ -742,8 +756,9 @@ export class OrdersService {
       order.status === 'PENDING_PAYMENT'
         ? paidSteps('POS', true, requestContext.require().userId ?? null)
         : [];
+    const uses = steps.length ? await this.usageOfOrder(order.id) : null;
 
-    await this.prisma.transaction(async (tx) => {
+    const taken = await this.prisma.transaction(async (tx) => {
       const updated = await tx.order.updateMany({
         where: { id: order.id, paidPaise: order.paidPaise, status: order.status },
         data: {
@@ -770,7 +785,9 @@ export class OrdersService {
         },
         tx,
       );
+      return uses ? this.stock.take(tx, order.outletId, uses, order.id) : null;
     }, BILLING_TX);
+    await this.stock.announce(taken);
     await this.gateway.closeIntents(id);
     const dto = await this.get(id);
     await this.publish(steps.length ? ORDER_EVENTS.created : ORDER_EVENTS.paid, dto);
@@ -930,6 +947,22 @@ export class OrdersService {
   // -------------------------------------------------------------------------
   // Helpers
   // -------------------------------------------------------------------------
+
+  /** Ingredients an order that is already saved will use, by its recipes */
+  private async usageOfOrder(orderId: string): Promise<ReadonlyMap<string, number>> {
+    const items = await this.prisma.db.orderItem.findMany({
+      where: { orderId },
+      include: { modifiers: { select: { modifierId: true } } },
+    });
+    return this.stock.usage(
+      items.map((i) => ({
+        menuItemId: i.menuItemId,
+        variantId: i.variantId,
+        modifierIds: i.modifiers.flatMap((m) => m.modifierId ?? []),
+        quantity: i.quantity,
+      })),
+    );
+  }
 
   private bill(fn: () => Bill): Bill {
     try {

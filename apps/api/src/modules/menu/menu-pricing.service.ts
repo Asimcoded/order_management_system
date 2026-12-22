@@ -1,7 +1,16 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
-import type { CartLineInput, MenuChannel, PricedLineDto } from '@brewops/shared';
+import {
+  covers,
+  portion,
+  stockOut,
+  usageOf,
+  type CartLineInput,
+  type MenuChannel,
+  type PricedLineDto,
+} from '@brewops/shared';
 import { PrismaService } from '../prisma/prisma.service';
-import { isOpenNow, isSoldOut, outletPrice, scheduleText } from './menu-rules';
+import { ignoresStock, isOpenNow, isSoldOut, outletPrice, scheduleText } from './menu-rules';
+import { StockAvailabilityService } from './stock-availability.service';
 
 const WHERE_SOLD: Record<MenuChannel, string> = {
   POS: 'at the counter',
@@ -16,7 +25,10 @@ const WHERE_SOLD: Record<MenuChannel, string> = {
  */
 @Injectable()
 export class MenuPricingService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly stock: StockAvailabilityService,
+  ) {}
 
   /**
    * `alreadySold`: for bills a POS made while offline — the sale has happened, so sold-out,
@@ -54,8 +66,9 @@ export class MenuPricingService {
       },
     });
     const byId = new Map(items.map((i) => [i.id, i]));
+    const stock = live ? await this.stock.forOutlet(outlet.id) : null;
 
-    return input.lines.map((line) => {
+    const priced = input.lines.map((line) => {
       const item = byId.get(line.menuItemId);
       if (!item) throw new BadRequestException('Unknown menu item');
       if (live && (item.archivedAt || item.category.archivedAt || !item.category.isActive)) {
@@ -108,6 +121,23 @@ export class MenuPricingService {
       if (matched !== chosen.size)
         throw new BadRequestException(`That option isn’t available for ${item.name}`);
 
+      // Can one portion be made with what is on hand? A manager's "available" wins.
+      if (stock && !ignoresStock(item, outlet.id)) {
+        const out = stockOut(stock.book, stock.onHand, item.id);
+        if (out.item) throw new ConflictException(`${item.name} is sold out`);
+        if (variant && out.variants.includes(variant.id)) {
+          throw new ConflictException(`${item.name} (${variant.name}) is sold out`);
+        }
+        const uses = portion(stock.book, {
+          menuItemId: item.id,
+          variantId: variant?.id,
+          modifierIds: modifiers.map((m) => m.id),
+        });
+        if (!covers(stock.onHand, uses)) {
+          throw new ConflictException(`${item.name} can’t be made with those options right now`);
+        }
+      }
+
       const unitPricePaise =
         outletPrice(item, outlet.id) +
         (variant?.priceDeltaPaise ?? 0) +
@@ -125,5 +155,23 @@ export class MenuPricingService {
         pricesIncludeTax: outlet.pricesIncludeTax,
       };
     });
+
+    // Customers order without seeing the shelf (and pay first), so their whole order must fit.
+    // The cashier can see it: the counter is only held back when not one portion can be made.
+    if (stock && input.channel !== 'POS') {
+      const counted = input.lines.filter((l) => !ignoresStock(byId.get(l.menuItemId)!, outlet.id));
+      const uses = usageOf(stock.book, counted);
+      if (!covers(stock.onHand, uses)) {
+        const short = counted.find((l) =>
+          [...portion(stock.book, l).keys()].some(
+            (id) => (stock.onHand.get(id) ?? Infinity) < uses.get(id)!,
+          ),
+        )!;
+        throw new ConflictException(
+          `We don’t have enough left for this many ${byId.get(short.menuItemId)!.name}. Please order fewer.`,
+        );
+      }
+    }
+    return priced;
   }
 }

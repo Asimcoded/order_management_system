@@ -61,6 +61,15 @@ export default function MenuPage() {
       : null;
     return !(own ?? item.isAvailable);
   };
+  /** Ingredients for not one portion are left: in the chosen outlet, or in every outlet */
+  const stockOut = (item: MenuItemDto) =>
+    scopeOutlet
+      ? item.stockOutOutletIds.includes(scopeOutlet)
+      : !!me?.outlets.length && me.outlets.every((o) => item.stockOutOutletIds.includes(o.id));
+  const forced = (item: MenuItemDto) =>
+    item.overrides.some(
+      (o) => o.ignoreStock && (!scopeOutlet || o.outletId === scopeOutlet) && stockOut(item),
+    );
 
   async function run(action: () => Promise<unknown>) {
     setError(null);
@@ -239,7 +248,8 @@ export default function MenuPage() {
 
           <Card className="divide-y divide-border">
             {inCategory.map((item) => {
-              const out = soldOut(item);
+              const noStock = stockOut(item) && !forced(item);
+              const out = soldOut(item) || noStock;
               const outletPrice = scopeOutlet
                 ? item.overrides.find((o) => o.outletId === scopeOutlet)?.pricePaise
                 : null;
@@ -270,7 +280,14 @@ export default function MenuPage() {
                   <Link href={`/menu/items/${item.id}`} className="flex flex-1 flex-col">
                     <span className="flex items-center gap-2 font-medium">
                       <DietMark type={item.dietType} /> {item.name}
-                      {out && <Badge tone="danger">Sold out</Badge>}
+                      {out && (
+                        <Badge tone="danger">
+                          {noStock && !soldOut(item) ? 'Out of ingredients' : 'Sold out'}
+                        </Badge>
+                      )}
+                      {!out && forced(item) && (
+                        <Badge tone="warning">Sold although ingredients ran out</Badge>
+                      )}
                     </span>
                     <span className="text-sm text-muted-foreground">
                       {formatINR(outletPrice ?? item.pricePaise)}

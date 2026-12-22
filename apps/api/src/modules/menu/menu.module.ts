@@ -9,12 +9,14 @@ import { MenuPricingService } from './menu-pricing.service';
 import { ModifierGroupsService } from './modifier-groups.service';
 import { PublicMenuController } from './public-menu.controller';
 import { PublicMenuService } from './public-menu.service';
+import { StockAvailabilityService } from './stock-availability.service';
 import { TaxClassesService } from './tax-classes.service';
 
 @Module({
   controllers: [MenuController, PublicMenuController, MediaController],
   providers: [
     MenuCacheService,
+    StockAvailabilityService,
     CategoriesService,
     ItemsService,
     ModifierGroupsService,
@@ -23,6 +25,6 @@ import { TaxClassesService } from './tax-classes.service';
     MenuPricingService,
     PublicMenuService,
   ],
-  exports: [MenuPricingService, PublicMenuService, MenuCacheService],
+  exports: [MenuPricingService, PublicMenuService, MenuCacheService, StockAvailabilityService],
 })
 export class MenuModule {}

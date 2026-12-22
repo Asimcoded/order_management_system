@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { SecretBox } from '../../common/security/secret-box';
 import { InvoicesService } from '../billing/invoices.service';
+import { InventoryModule } from '../inventory/inventory.module';
 import { MenuModule } from '../menu/menu.module';
 import { CustomersService } from '../online/customers.service';
 import { OnlineController } from '../online/online.controller';
@@ -20,7 +21,7 @@ import { OrdersService } from './orders.service';
  * Orders, POS shifts and GST invoices (Phase 3); order tracker and pickup (Phase 4); online
  * ordering, customers and gateway payments (Phase 5). */
 @Module({
-  imports: [MenuModule],
+  imports: [MenuModule, InventoryModule],
   controllers: [
     OrdersController,
     InvoicesController,

@@ -28,6 +28,7 @@ interface OverrideRow {
   outletId: string;
   pricePaise: number | null;
   isAvailable: boolean | null;
+  ignoreStock: boolean;
 }
 
 /** The outlet's own price if it has one, else the menu price. */
@@ -45,6 +46,11 @@ export function isSoldOut(
 ) {
   const own = item.overrides.find((o) => o.outletId === outletId)?.isAvailable;
   return !(own ?? item.isAvailable);
+}
+
+/** A manager sells it here although stock says it can't be made (TC-STK-08). */
+export function ignoresStock(item: { overrides: OverrideRow[] }, outletId: string) {
+  return item.overrides.find((o) => o.outletId === outletId)?.ignoreStock ?? false;
 }
 
 /** Public URLs of an item's two image sizes. */

@@ -1,6 +1,7 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
   openState,
+  stockOut,
   type MenuChannel,
   type OpeningHours,
   type PublicMenuDto,
@@ -9,7 +10,15 @@ import { requestContext } from '../../common/context/request-context';
 import { ENV, type Env } from '../../config/env';
 import { PrismaService } from '../prisma/prisma.service';
 import { MenuCacheService } from './menu-cache.service';
-import { imageUrls, isOpenNow, isSoldOut, outletPrice, scheduleText } from './menu-rules';
+import {
+  ignoresStock,
+  imageUrls,
+  isOpenNow,
+  isSoldOut,
+  outletPrice,
+  scheduleText,
+} from './menu-rules';
+import { StockAvailabilityService } from './stock-availability.service';
 
 /** Everything on the live menu, for every outlet. Cached as plain JSON (no Dates). */
 interface MenuSnapshot {
@@ -42,7 +51,12 @@ interface MenuSnapshot {
         maxSelect: number;
         modifiers: { id: string; name: string; pricePaise: number; isAvailable: boolean }[];
       }[];
-      overrides: { outletId: string; pricePaise: number | null; isAvailable: boolean | null }[];
+      overrides: {
+        outletId: string;
+        pricePaise: number | null;
+        isAvailable: boolean | null;
+        ignoreStock: boolean;
+      }[];
     }[];
   }[];
 }
@@ -56,6 +70,7 @@ export class PublicMenuService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly cache: MenuCacheService,
+    private readonly stock: StockAvailabilityService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -96,12 +111,13 @@ export class PublicMenuService {
     channel: MenuChannel,
     at: Date,
   ): Promise<PublicMenuDto> {
-    const [snapshot, gateway] = await Promise.all([
+    const [snapshot, gateway, stock] = await Promise.all([
       this.cache.getOrLoad(tenantId, 'snapshot', () => this.load()),
       this.prisma.db.tenantPaymentConfig.findFirst({
         where: { isActive: true },
         select: { id: true },
       }),
+      this.stock.forOutlet(outlet.id),
     ]);
     const categories = snapshot.categories
       .map((c) => {
@@ -110,6 +126,9 @@ export class PublicMenuService {
           .filter((i) => i.channels.includes(channel))
           .map((i) => {
             const price = outletPrice(i, outlet.id);
+            const out = ignoresStock(i, outlet.id)
+              ? { item: false, variants: [], modifiers: [] }
+              : stockOut(stock.book, stock.onHand, i.id);
             return {
               id: i.id,
               name: i.name,
@@ -123,10 +142,16 @@ export class PublicMenuService {
                 id: v.id,
                 name: v.name,
                 pricePaise: price + v.priceDeltaPaise,
-                isAvailable: v.isAvailable,
+                isAvailable: v.isAvailable && !out.variants.includes(v.id),
               })),
-              modifierGroups: i.modifierGroups,
-              soldOut: isSoldOut(i, outlet.id),
+              modifierGroups: i.modifierGroups.map((g) => ({
+                ...g,
+                modifiers: g.modifiers.map((m) => ({
+                  ...m,
+                  isAvailable: m.isAvailable && !out.modifiers.includes(m.id),
+                })),
+              })),
+              soldOut: isSoldOut(i, outlet.id) || out.item,
               availableNow: categoryOpen && isOpenNow(i, at),
               schedule: scheduleText(i),
             };
@@ -233,6 +258,7 @@ export class PublicMenuService {
             outletId: o.outletId,
             pricePaise: o.pricePaise,
             isAvailable: o.isAvailable,
+            ignoreStock: o.ignoreStock,
           })),
         })),
       })),

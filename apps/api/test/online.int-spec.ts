@@ -335,6 +335,26 @@ describe('Online ordering and payments (TASKS P5)', () => {
       expect((await byCode(placed.code)).status).toBe('PENDING_PAYMENT');
     });
 
+    it('takes the ingredients once, when the order is paid (TASKS P6-04)', async () => {
+      const milk = await owner
+        .post('/inventory/ingredients', { name: 'Milk', unit: 'ML' })
+        .expect(201);
+      await owner
+        .put(`/inventory/recipes/items/${itemId}`, {
+          lines: [{ ingredientId: milk.body.id, quantity: 200, unit: 'ML' }],
+        })
+        .expect(200);
+      const level = async () => (await owner.get('/stock/levels').expect(200)).body[0].quantity;
+      const placed = await place(); // two portions
+      expect(await level()).toBe(0);
+      const message = paidHook(placed.checkout!.gatewayOrderId);
+      await Promise.all([1, 2, 3].map(() => hook(message)));
+      expect(await level()).toBe(-400);
+      const { id } = await byCode(placed.code);
+      await owner.post(`/orders/${id}/cancel`, { reason: 'Changed mind' }).expect(200);
+      expect(await level()).toBe(0);
+    });
+
     it('processes an event once, also when it arrives five times at once (TC-PAY-05)', async () => {
       const placed = await place();
       const message = paidHook(placed.checkout!.gatewayOrderId);

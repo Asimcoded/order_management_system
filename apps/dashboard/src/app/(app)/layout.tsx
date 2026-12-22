@@ -4,6 +4,7 @@ import { Button, Select, cn } from '@brewops/ui';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, type ReactNode } from 'react';
+import { LowStockAlert } from '@/components/low-stock-alert';
 import { Spinner } from '@/components/no-access';
 import { useAuth } from '@/lib/auth';
 import { FULL_SCREEN, navFor } from '@/lib/nav';
@@ -87,7 +88,10 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           )}
         </div>
       </aside>
-      <main className="flex-1 p-4 md:p-8">{children}</main>
+      <main className="min-w-0 flex-1 p-4 md:p-8">
+        {me.permissions.includes('stock.receive_alerts') && <LowStockAlert />}
+        {children}
+      </main>
     </div>
   );
 }

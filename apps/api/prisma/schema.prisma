@@ -231,6 +231,18 @@ model Tenant {
   webhookEvents    WebhookEvent[]
   notifications    Notification[]
 
+  ingredients        Ingredient[]
+  recipeLines        RecipeLine[]
+  stockLevels        StockLevel[]
+  stockMovements     StockMovement[]
+  suppliers          Supplier[]
+  purchaseOrders     PurchaseOrder[]
+  purchaseOrderLines PurchaseOrderLine[]
+  stockCounts        StockCount[]
+  stockCountLines    StockCountLine[]
+  stockTransfers     StockTransfer[]
+  stockTransferLines StockTransferLine[]
+
   @@map("tenants")
 }
 
@@ -276,6 +288,13 @@ model Outlet {
   shifts        Shift[]
   invoiceSeries InvoiceSeries[]
   invoices      Invoice[]
+
+  stockLevels    StockLevel[]
+  stockMovements StockMovement[]
+  purchaseOrders PurchaseOrder[]
+  stockCounts    StockCount[]
+  transfersOut   StockTransfer[] @relation("from")
+  transfersIn    StockTransfer[] @relation("to")
 
   @@unique([tenantId, slug])
   @@unique([tenantId, invoicePrefix])
@@ -541,6 +560,7 @@ model MenuItem {
   variants       ItemVariant[]
   modifierGroups MenuItemModifierGroup[]
   overrides      OutletMenuOverride[]
+  recipe         RecipeLine[]
 
   @@index([tenantId, categoryId, sortOrder])
   @@map("menu_items")
@@ -560,8 +580,9 @@ model ItemVariant {
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant   Tenant   @relation(fields: [tenantId], references: [id])
-  menuItem MenuItem @relation(fields: [menuItemId], references: [id])
+  tenant   Tenant       @relation(fields: [tenantId], references: [id])
+  menuItem MenuItem     @relation(fields: [menuItemId], references: [id])
+  recipe   RecipeLine[]
 
   @@index([tenantId, menuItemId])
   @@map("item_variants")
@@ -601,6 +622,7 @@ model Modifier {
 
   tenant Tenant        @relation(fields: [tenantId], references: [id])
   group  ModifierGroup @relation(fields: [groupId], references: [id])
+  recipe RecipeLine[]
 
   @@index([tenantId, groupId])
   @@map("modifiers")
@@ -629,6 +651,8 @@ model OutletMenuOverride {
   menuItemId  String   @map("menu_item_id") @db.Uuid
   pricePaise  Int?     @map("price_paise")
   isAvailable Boolean? @map("is_available")
+  /// Sell it although stock says it can't be made; ends when it can be made again
+  ignoreStock Boolean  @default(false) @map("ignore_stock")
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   tenant   Tenant   @relation(fields: [tenantId], references: [id])
@@ -1240,4 +1264,289 @@ model Notification {
   @@index([tenantId])
   @@index([status, createdAt])
   @@map("notifications")
+}
+
+// ---------------------------------------------------------------------------
+// Inventory and live stock (Phase 6). Quantities are in the ingredient's base unit.
+// ---------------------------------------------------------------------------
+
+enum StockUnit {
+  G
+  ML
+  PCS
+}
+
+enum StockReason {
+  /// First count of an ingredient at an outlet
+  OPENING
+  SALE
+  RETURN
+  PURCHASE
+  WASTAGE
+  ADJUSTMENT
+  TRANSFER_OUT
+  TRANSFER_IN
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  SENT
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CANCELLED
+}
+
+enum TransferStatus {
+  IN_TRANSIT
+  RECEIVED
+  CANCELLED
+}
+
+model Ingredient {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  tenantId     String    @map("tenant_id") @db.Uuid
+  name         String
+  unit         StockUnit
+  /// Average cost of one base unit, in paise
+  costPaise    Decimal   @default(0) @map("cost_paise") @db.Decimal(14, 4)
+  /// Alert at or below this; 0 = never
+  reorderLevel Decimal   @default(0) @map("reorder_level") @db.Decimal(14, 3)
+  archivedAt   DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant        Tenant              @relation(fields: [tenantId], references: [id])
+  recipeLines   RecipeLine[]        @relation("uses")
+  replacedBy    RecipeLine[]        @relation("replaces")
+  levels        StockLevel[]
+  movements     StockMovement[]
+  orderLines    PurchaseOrderLine[]
+  countLines    StockCountLine[]
+  transferLines StockTransferLine[]
+
+  @@index([tenantId])
+  @@map("ingredients")
+}
+
+/// What an item, a size or an add-on uses (exactly one of the three is set)
+model RecipeLine {
+  id                   String  @id @default(uuid(7)) @db.Uuid
+  tenantId             String  @map("tenant_id") @db.Uuid
+  menuItemId           String? @map("menu_item_id") @db.Uuid
+  /// Takes the place of the item's line for the same ingredient
+  variantId            String? @map("variant_id") @db.Uuid
+  modifierId           String? @map("modifier_id") @db.Uuid
+  ingredientId         String  @map("ingredient_id") @db.Uuid
+  quantity             Decimal @db.Decimal(14, 3)
+  /// Add-ons only: used instead of this ingredient, as much as the item uses of it
+  replacesIngredientId String? @map("replaces_ingredient_id") @db.Uuid
+
+  tenant     Tenant       @relation(fields: [tenantId], references: [id])
+  menuItem   MenuItem?    @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  variant    ItemVariant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  modifier   Modifier?    @relation(fields: [modifierId], references: [id], onDelete: Cascade)
+  ingredient Ingredient   @relation("uses", fields: [ingredientId], references: [id])
+  replaces   Ingredient?  @relation("replaces", fields: [replacesIngredientId], references: [id])
+
+  @@unique([menuItemId, ingredientId])
+  @@unique([variantId, ingredientId])
+  @@unique([modifierId, ingredientId])
+  @@index([tenantId])
+  @@index([ingredientId])
+  @@map("recipe_lines")
+}
+
+/// Running total of stock_movements, which are the truth
+model StockLevel {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  tenantId     String    @map("tenant_id") @db.Uuid
+  outletId     String    @map("outlet_id") @db.Uuid
+  ingredientId String    @map("ingredient_id") @db.Uuid
+  /// May go below zero: a sale is never refused because the records are behind
+  quantity     Decimal   @default(0) @db.Decimal(14, 3)
+  version      Int       @default(0)
+  /// Stock was recorded here (delivery, count, transfer); only then may it stop sales or alert
+  tracked      Boolean   @default(false)
+  /// At or below the reorder level since then; an alert goes out when it is set
+  lowSince     DateTime? @map("low_since") @db.Timestamptz(3)
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant     Tenant     @relation(fields: [tenantId], references: [id])
+  outlet     Outlet     @relation(fields: [outletId], references: [id])
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id])
+
+  @@unique([outletId, ingredientId])
+  @@index([tenantId])
+  @@map("stock_levels")
+}
+
+/// Append-only stock ledger
+model StockMovement {
+  id           String      @id @default(uuid(7)) @db.Uuid
+  tenantId     String      @map("tenant_id") @db.Uuid
+  outletId     String      @map("outlet_id") @db.Uuid
+  ingredientId String      @map("ingredient_id") @db.Uuid
+  change       Decimal     @db.Decimal(14, 3)
+  balanceAfter Decimal     @map("balance_after") @db.Decimal(14, 3)
+  reason       StockReason
+  /// Cost of one base unit at that moment, in paise
+  costPaise    Decimal     @map("cost_paise") @db.Decimal(14, 4)
+  /// order, purchase_order, stock_count, transfer
+  refType      String?     @map("ref_type")
+  refId        String?     @map("ref_id") @db.Uuid
+  note         String?
+  userId       String?     @map("user_id") @db.Uuid
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant     Tenant     @relation(fields: [tenantId], references: [id])
+  outlet     Outlet     @relation(fields: [outletId], references: [id])
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id])
+
+  @@index([tenantId])
+  @@index([outletId, createdAt])
+  @@index([outletId, ingredientId, createdAt])
+  @@index([refId])
+  @@map("stock_movements")
+}
+
+model Supplier {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  name       String
+  phone      String?
+  email      String?
+  gstin      String?   @db.Char(15)
+  notes      String?
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant         Tenant          @relation(fields: [tenantId], references: [id])
+  purchaseOrders PurchaseOrder[]
+
+  @@index([tenantId])
+  @@map("suppliers")
+}
+
+model PurchaseOrder {
+  id          String              @id @default(uuid(7)) @db.Uuid
+  tenantId    String              @map("tenant_id") @db.Uuid
+  outletId    String              @map("outlet_id") @db.Uuid
+  supplierId  String              @map("supplier_id") @db.Uuid
+  /// Per café: PO-0001, PO-0002 …
+  number      Int
+  status      PurchaseOrderStatus @default(DRAFT)
+  /// Goes up with every change, so a screen that is behind can't receive the same goods twice
+  version     Int                 @default(0)
+  notes       String?
+  createdById String?             @map("created_by_id") @db.Uuid
+  sentAt      DateTime?           @map("sent_at") @db.Timestamptz(3)
+  createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant   Tenant              @relation(fields: [tenantId], references: [id])
+  outlet   Outlet              @relation(fields: [outletId], references: [id])
+  supplier Supplier            @relation(fields: [supplierId], references: [id])
+  lines    PurchaseOrderLine[]
+
+  @@unique([tenantId, number])
+  @@index([outletId, createdAt])
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderLine {
+  id              String  @id @default(uuid(7)) @db.Uuid
+  tenantId        String  @map("tenant_id") @db.Uuid
+  purchaseOrderId String  @map("purchase_order_id") @db.Uuid
+  ingredientId    String  @map("ingredient_id") @db.Uuid
+  quantity        Decimal @db.Decimal(14, 3)
+  received        Decimal @default(0) @db.Decimal(14, 3)
+  /// Unit it was ordered in (KG, G, L, ML, PCS); the price is per this unit
+  unit            String
+  pricePaise      Int     @map("price_paise")
+  sortOrder       Int     @map("sort_order")
+
+  tenant        Tenant        @relation(fields: [tenantId], references: [id])
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  ingredient    Ingredient    @relation(fields: [ingredientId], references: [id])
+
+  @@unique([purchaseOrderId, ingredientId])
+  @@index([tenantId])
+  @@map("purchase_order_lines")
+}
+
+model StockCount {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  outletId  String   @map("outlet_id") @db.Uuid
+  notes     String?
+  userId    String?  @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant Tenant           @relation(fields: [tenantId], references: [id])
+  outlet Outlet           @relation(fields: [outletId], references: [id])
+  lines  StockCountLine[]
+
+  @@index([tenantId])
+  @@index([outletId, createdAt])
+  @@map("stock_counts")
+}
+
+model StockCountLine {
+  id           String  @id @default(uuid(7)) @db.Uuid
+  tenantId     String  @map("tenant_id") @db.Uuid
+  stockCountId String  @map("stock_count_id") @db.Uuid
+  ingredientId String  @map("ingredient_id") @db.Uuid
+  expected     Decimal @db.Decimal(14, 3)
+  counted      Decimal @db.Decimal(14, 3)
+  costPaise    Decimal @map("cost_paise") @db.Decimal(14, 4)
+
+  tenant     Tenant     @relation(fields: [tenantId], references: [id])
+  stockCount StockCount @relation(fields: [stockCountId], references: [id], onDelete: Cascade)
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id])
+
+  @@unique([stockCountId, ingredientId])
+  @@index([tenantId])
+  @@map("stock_count_lines")
+}
+
+/// Leaves one outlet when it is sent and enters the other when it is received
+model StockTransfer {
+  id           String         @id @default(uuid(7)) @db.Uuid
+  tenantId     String         @map("tenant_id") @db.Uuid
+  fromOutletId String         @map("from_outlet_id") @db.Uuid
+  toOutletId   String         @map("to_outlet_id") @db.Uuid
+  status       TransferStatus @default(IN_TRANSIT)
+  notes        String?
+  sentById     String?        @map("sent_by_id") @db.Uuid
+  receivedById String?        @map("received_by_id") @db.Uuid
+  receivedAt   DateTime?      @map("received_at") @db.Timestamptz(3)
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant Tenant              @relation(fields: [tenantId], references: [id])
+  from   Outlet              @relation("from", fields: [fromOutletId], references: [id])
+  to     Outlet              @relation("to", fields: [toOutletId], references: [id])
+  lines  StockTransferLine[]
+
+  @@index([tenantId])
+  @@index([fromOutletId, createdAt])
+  @@index([toOutletId, createdAt])
+  @@map("stock_transfers")
+}
+
+model StockTransferLine {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  transferId   String   @map("transfer_id") @db.Uuid
+  ingredientId String   @map("ingredient_id") @db.Uuid
+  quantity     Decimal  @db.Decimal(14, 3)
+  received     Decimal? @db.Decimal(14, 3)
+
+  tenant     Tenant        @relation(fields: [tenantId], references: [id])
+  transfer   StockTransfer @relation(fields: [transferId], references: [id], onDelete: Cascade)
+  ingredient Ingredient    @relation(fields: [ingredientId], references: [id])
+
+  @@unique([transferId, ingredientId])
+  @@index([tenantId])
+  @@map("stock_transfer_lines")
 }

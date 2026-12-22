@@ -52,7 +52,7 @@ const ROOM_ACCESS: Record<SocketRoomKind, { room: (id: string) => string; any: P
     },
     stock: {
       room: rooms.outletStock,
-      any: ['menu.view', 'kitchen.view', 'stock.view_live', 'pos.access'],
+      any: ['menu.view', 'kitchen.view', 'stock.view_live', 'stock.receive_alerts', 'pos.access'],
     },
     board: { room: rooms.outletBoard, any: ['tracker.board_view'] },
   };

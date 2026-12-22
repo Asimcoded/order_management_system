@@ -159,6 +159,23 @@ Rules when writing code:
 - Refunds that Razorpay refuses are tried again for about 20 hours, then the order is marked.
 - Background jobs run on BullMQ inside the API. The database is the record, so emptying Redis loses no work.
 
+## Inventory and live stock
+
+Under _Stock_ in the dashboard (café plans with the inventory feature). The demo café comes with ingredients and recipes.
+
+1. **Ingredients:** what you buy, in weight, volume or pieces, with a level to be warned at.
+2. **Recipes:** what a portion uses. A size only lists what is different; an add-on adds something or takes the place of something (oat milk instead of milk). Shows the cost of a portion.
+3. **Stock count:** enter what is on the shelf. Until an ingredient is counted or received at an outlet, it never stops a sale.
+
+From then on every order takes its ingredients, and a cancelled order puts them back.
+
+- **Sold out by itself:** items, sizes and add-ons that can't be made go off the POS and the website, and come back with the next delivery. Switching an item on in the menu anyway wins until it is restocked.
+- **Low stock:** a message on screen and one email per ingredient, until it is restocked.
+- **Buying:** _Purchasing_ for purchase orders (receive all or part), or _Stock in_ for a quick buy. Both update the average cost.
+- **Usage report:** what recipes say was used against what counts found.
+
+**How it stays right:** every change is a row in `stock_movements`, which the app can't edit or delete; `stock_levels` is the running total. Always go through `StockService.apply` inside your transaction and call `announce` after it. A nightly job compares the two. Sold-out is worked out on each read (`StockAvailabilityService`), never stored.
+
 ## Notes
 
 - Local S3 storage is SeaweedFS (`docker/seaweedfs/s3.json` holds the local-only keys): the MinIO image is no longer published on Docker Hub.
