@@ -17,6 +17,7 @@ try {
 
 export default defineConfig({
   testDir: './e2e',
+  globalSetup: './e2e/global-setup.ts',
   fullyParallel: true,
   forbidOnly: isCI,
   retries: isCI ? 1 : 0,
@@ -27,6 +28,12 @@ export default defineConfig({
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: [
+    // Plays Razorpay (RAZORPAY_API_URL points at it): no account and no real money
+    {
+      command: 'pnpm payments:simulate',
+      url: 'http://localhost:4010',
+      reuseExistingServer: !isCI,
+    },
     {
       command: 'pnpm --filter @brewops/api start',
       url: 'http://localhost:4000/api/v1/health',

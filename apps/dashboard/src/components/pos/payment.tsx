@@ -3,6 +3,7 @@
 import {
   formatINR,
   gstinSchema,
+  phoneSchema,
   quickCashAmounts,
   type BuyerInput,
   type TenderInput,
@@ -11,8 +12,14 @@ import { Alert, Button, Checkbox, Field, Input, cn } from '@brewops/ui';
 import { useState } from 'react';
 import { Dialog } from '@/components/dialog';
 import { methodLabel } from '@/lib/receipt';
+import type { OnlineAsk } from './online-request';
 
-type Method = TenderInput['method'];
+type Method = TenderInput['method'] | OnlineAsk['kind'];
+const LABELS: Partial<Record<Method, string>> = {
+  QR: 'UPI QR',
+  LINK: 'Payment link',
+  UPI: 'UPI (own QR)',
+};
 
 /**
  * Taking payment (TASKS P3-06): cash with a keypad and quick amounts (change shown), UPI or
@@ -24,6 +31,9 @@ export function PaymentDialog({
   canPayLater,
   canCash,
   canOnline,
+  gateway,
+  customerPhone,
+  onAsk,
   taxInvoice,
   offline,
   busy,
@@ -36,6 +46,10 @@ export function PaymentDialog({
   canPayLater: boolean;
   canCash: boolean;
   canOnline: boolean;
+  /** Razorpay is connected: UPI QR on the screen, or a payment link */
+  gateway: boolean;
+  customerPhone: string | null;
+  onAsk: (ask: OnlineAsk) => void;
   /** B2B GSTIN only goes on a Tax Invoice */
   taxInvoice: boolean;
   offline: boolean;
@@ -59,6 +73,9 @@ export function PaymentDialog({
             canPayLater,
             canCash,
             canOnline,
+            gateway,
+            customerPhone,
+            onAsk,
             taxInvoice,
             offline,
             busy,
@@ -76,6 +93,9 @@ function PaymentForm({
   canPayLater,
   canCash,
   canOnline,
+  gateway,
+  customerPhone,
+  onAsk,
   taxInvoice,
   offline,
   busy,
@@ -86,18 +106,25 @@ function PaymentForm({
   canPayLater: boolean;
   canCash: boolean;
   canOnline: boolean;
+  /** Razorpay is connected: UPI QR on the screen, or a payment link */
+  gateway: boolean;
+  customerPhone: string | null;
+  onAsk: (ask: OnlineAsk) => void;
   taxInvoice: boolean;
   offline: boolean;
   busy: boolean;
   error: string | null;
   onPay: (payments: TenderInput[] | null, buyer: BuyerInput | null) => void;
 }) {
+  const [tenders, setTenders] = useState<TenderInput[]>([]);
   const methods = [
     ...(canCash ? ['CASH'] : []),
+    // The whole bill at once; the gateway confirms it, so nothing is typed in
+    ...(canOnline && gateway && !offline && !tenders.length ? ['QR', 'LINK'] : []),
     ...(canOnline && !offline ? ['UPI', 'CARD'] : []),
   ] as Method[];
-  const [tenders, setTenders] = useState<TenderInput[]>([]);
   const [method, setMethod] = useState<Method>(methods[0] ?? 'CASH');
+  const [phone, setPhone] = useState(customerPhone ?? '');
   const paid = tenders.reduce((s, t) => s + t.amountPaise, 0);
   const due = totalPaise - paid;
   /** Typed as rupees */
@@ -129,6 +156,15 @@ function PaymentForm({
   /** Adds the current entry; completes when nothing is left to pay */
   function take() {
     setProblem(null);
+    if (method === 'QR' || method === 'LINK') {
+      const number = phoneSchema.safeParse(phone);
+      if (method === 'LINK' && !number.success) {
+        setProblem('Enter the customer’s mobile number');
+        return;
+      }
+      onAsk({ kind: method, phone: method === 'LINK' ? number.data! : null });
+      return;
+    }
     let tender: TenderInput;
     if (method === 'CASH') {
       const given = cashGiven ?? due;
@@ -202,7 +238,7 @@ function PaymentForm({
               method === m ? 'border-primary bg-primary/10 font-semibold' : 'border-border',
             )}
           >
-            {methodLabel(m)}
+            {(gateway && LABELS[m]) || methodLabel(m)}
           </button>
         ))}
       </div>
@@ -257,6 +293,22 @@ function PaymentForm({
             ))}
           </div>
         </div>
+      ) : method === 'QR' ? (
+        <p className="py-4">The customer scans a QR on this screen with any UPI app.</p>
+      ) : method === 'LINK' ? (
+        <Field
+          label="Customer’s mobile number"
+          htmlFor="link-phone"
+          hint="Razorpay texts them a link to pay by UPI or card"
+        >
+          <Input
+            id="link-phone"
+            type="tel"
+            inputMode="tel"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+          />
+        </Field>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Amount ₹" htmlFor="pay-amount" hint={`Left to pay ${formatINR(due)}`}>
@@ -282,7 +334,7 @@ function PaymentForm({
         </div>
       )}
 
-      {taxInvoice && !offline && (
+      {taxInvoice && !offline && method !== 'QR' && method !== 'LINK' && (
         <div className="flex flex-col gap-3">
           <label className="flex items-center gap-3 text-sm">
             <Checkbox checked={b2b} onChange={(e) => setB2b(e.target.checked)} />
@@ -323,13 +375,17 @@ function PaymentForm({
           <Button size="lg" disabled={busy} onClick={take} data-testid="take-payment">
             {busy
               ? 'Saving…'
-              : method === 'CASH'
-                ? (cashGiven ?? due) >= due
-                  ? `Take cash · ${formatINR(due)}`
-                  : `Take ${formatINR(cashGiven ?? 0)} cash, split the rest`
-                : (entered ?? due) >= due
-                  ? `Paid by ${methodLabel(method)} · ${formatINR(due)}`
-                  : `Add ${formatINR(entered ?? 0)}, split the rest`}
+              : method === 'QR'
+                ? `Show QR · ${formatINR(due)}`
+                : method === 'LINK'
+                  ? `Send link · ${formatINR(due)}`
+                  : method === 'CASH'
+                    ? (cashGiven ?? due) >= due
+                      ? `Take cash · ${formatINR(due)}`
+                      : `Take ${formatINR(cashGiven ?? 0)} cash, split the rest`
+                    : (entered ?? due) >= due
+                      ? `Paid by ${methodLabel(method)} · ${formatINR(due)}`
+                      : `Add ${formatINR(entered ?? 0)}, split the rest`}
           </Button>
         )}
       </div>

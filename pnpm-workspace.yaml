@@ -7,4 +7,6 @@ allowBuilds:
   '@scarf/scarf': false
   '@sentry/cli': false
   esbuild: true
+  # Optional speed-up for BullMQ; it works without the native build
+  msgpackr-extract: false
   prisma: true

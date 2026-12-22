@@ -70,6 +70,8 @@ export interface TrackerDto {
   status: OrderStatus;
   type: OrderType;
   itemCount: number;
+  /** Not paid yet, and the café takes online payments */
+  canPay: boolean;
   createdAt: string;
   statusChangedAt: string;
 }

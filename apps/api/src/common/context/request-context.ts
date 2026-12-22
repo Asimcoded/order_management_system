@@ -80,12 +80,18 @@ export function runAsPlatform<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 /** Runs `fn` as a specific café (background jobs, platform actions on one café, tests). */
-export function runAsTenant<T>(tenantId: string, fn: () => Promise<T>): Promise<T> {
+export function runAsTenant<T>(
+  tenantId: string,
+  fn: () => Promise<T>,
+  /** Needed by code that builds links or works in one outlet */
+  where: Pick<RequestContext, 'tenantSlug' | 'outletId'> = {},
+): Promise<T> {
   const current = storage.getStore();
   const ctx: RequestContext = {
     requestId: current?.requestId ?? 'system',
     hostKind: 'tenant',
     tenantId,
+    ...where,
     ip: current?.ip,
     userAgent: current?.userAgent,
     userId: current?.userId,

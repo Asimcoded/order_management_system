@@ -30,9 +30,12 @@ import { Dialog } from '@/components/dialog';
 import { parseRupees } from '@/components/menu-bits';
 import { Gate, PageHeader, Spinner } from '@/components/no-access';
 import { OrderStatusBadge, PaymentBadge } from '@/components/order-badges';
+import { RejectForm } from '@/components/online-orders';
+import { OnlineRequestDialog, type OnlineAsk } from '@/components/pos/online-request';
 import { PaymentDialog } from '@/components/pos/payment';
 import { api, errorMessage, post } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { useOnlinePayments } from '@/lib/pos';
 import { printReceipt } from '@/lib/printer';
 import { formatBillTime, methodLabel, pickupOf, receiptFromInvoice } from '@/lib/receipt';
 
@@ -59,7 +62,9 @@ function OrderDetail() {
     queryKey: ['order', id],
     queryFn: () => api<OrderDto>(`/orders/${id}`),
   });
-  const [dialog, setDialog] = useState<'settle' | 'cancel' | 'refund' | null>(null);
+  const [dialog, setDialog] = useState<'settle' | 'cancel' | 'reject' | 'refund' | null>(null);
+  const [asking, setAsking] = useState<OnlineAsk | null>(null);
+  const gateway = useOnlinePayments();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -139,7 +144,23 @@ function OrderDetail() {
         )}
       </div>
       {o.syncConflict && (
-        <Alert className="mb-4">Made offline; check this bill: {o.syncConflict}</Alert>
+        <Alert className="mb-4">
+          <p>
+            {o.offline && 'Made offline; check this bill: '}
+            {o.syncConflict}
+          </p>
+          {can('orders.refund') && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="mt-2"
+              disabled={busy}
+              onClick={() => void run(() => post(`/orders/${o.id}/checked`))}
+            >
+              Mark as checked
+            </Button>
+          )}
+        </Alert>
       )}
       {o.cancelReason && (
         <Alert tone="neutral" className="mb-4">
@@ -229,13 +250,28 @@ function OrderDetail() {
             </CardHeader>
             <CardContent className="flex flex-col gap-3 text-sm">
               <div className="flex flex-wrap gap-2">
-                {next && (can('orders.update_status') || can('kitchen.update_status')) && (
+                {next &&
+                  (can('orders.update_status') ||
+                    can('kitchen.update_status') ||
+                    (o.status === 'PLACED' && can('orders.accept_online'))) && (
+                    <Button
+                      size="sm"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(() => post(`/orders/${o.id}/transition`, { to: next }))
+                      }
+                    >
+                      {STEP_LABELS[next] ?? ORDER_STATUS_LABELS[next]}
+                    </Button>
+                  )}
+                {o.channel !== 'POS' && o.status === 'PLACED' && can('orders.accept_online') && (
                   <Button
                     size="sm"
+                    variant="outline"
                     disabled={busy}
-                    onClick={() => void run(() => post(`/orders/${o.id}/transition`, { to: next }))}
+                    onClick={() => setDialog('reject')}
                   >
-                    {STEP_LABELS[next] ?? ORDER_STATUS_LABELS[next]}
+                    Reject
                   </Button>
                 )}
                 {cancellable && can('orders.cancel') && (
@@ -296,6 +332,19 @@ function OrderDetail() {
                   </span>
                 </div>
               ))}
+              {o.gatewayRefunds.map((r, i) => (
+                <p
+                  key={i}
+                  className={r.status === 'FAILED' ? 'text-danger' : 'text-muted-foreground'}
+                >
+                  {formatINR(r.amountPaise)} back to the customer’s bank:{' '}
+                  {
+                    { PENDING: 'on its way', PROCESSED: 'sent by Razorpay', FAILED: 'failed' }[
+                      r.status
+                    ]
+                  }
+                </p>
+              ))}
               {o.refundedPaise > 0 && (
                 <p className="text-muted-foreground">
                   Refunded {formatINR(o.refundedPaise)} in all.
@@ -312,6 +361,12 @@ function OrderDetail() {
         canPayLater={false}
         canCash={can('payments.collect_cash')}
         canOnline={can('payments.collect_online')}
+        gateway={gateway}
+        customerPhone={o.customerPhone}
+        onAsk={(ask) => {
+          setDialog(null);
+          setAsking(ask);
+        }}
         taxInvoice={o.docType === 'TAX_INVOICE'}
         offline={false}
         busy={busy}
@@ -339,6 +394,39 @@ function OrderDetail() {
           )
         }
       />
+      {asking && (
+        <OnlineRequestDialog
+          order={o}
+          ask={asking}
+          onPaid={() => {
+            setAsking(null);
+            void order.refetch();
+          }}
+          onOtherWay={() => {
+            setAsking(null);
+            setDialog('settle');
+          }}
+          onClose={() => setAsking(null)}
+        />
+      )}
+      <Dialog
+        open={dialog === 'reject'}
+        onClose={() => setDialog(null)}
+        title={`Reject order #${o.number}`}
+      >
+        {error && <Alert className="mb-3">{error}</Alert>}
+        <RejectForm
+          paid={o.paidPaise > 0}
+          busy={busy}
+          onBack={() => setDialog(null)}
+          onReject={(reason) =>
+            void run(
+              () => post(`/orders/${o.id}/reject`, { reason }),
+              () => setDialog(null),
+            )
+          }
+        />
+      </Dialog>
       {dialog === 'cancel' && (
         <ReasonDialog
           title={`Cancel order #${o.number}`}
@@ -356,7 +444,8 @@ function OrderDetail() {
       )}
       {dialog === 'refund' && (
         <RefundDialog
-          maxPaise={o.paidPaise - o.refundedPaise}
+          leftPaise={o.paidPaise - o.refundedPaise}
+          onlinePaise={o.onlineRefundablePaise}
           busy={busy}
           error={error}
           onClose={() => setDialog(null)}
@@ -423,20 +512,24 @@ function ReasonDialog({
 }
 
 function RefundDialog({
-  maxPaise,
+  leftPaise,
+  onlinePaise,
   busy,
   error,
   onClose,
   onConfirm,
 }: {
-  maxPaise: number;
+  leftPaise: number;
+  /** Paid online: can go back to the customer’s bank */
+  onlinePaise: number;
   busy: boolean;
   error: string | null;
   onClose: () => void;
   onConfirm: (body: { amountPaise: number | null; method: string; reason: string }) => void;
 }) {
   const [amount, setAmount] = useState('');
-  const [method, setMethod] = useState('CASH');
+  const [method, setMethod] = useState(onlinePaise > 0 ? 'ONLINE' : 'CASH');
+  const maxPaise = method === 'ONLINE' ? onlinePaise : leftPaise;
   const [reason, setReason] = useState('');
   const paise = parseRupees(amount);
   const invalid = paise === undefined || (paise !== null && (paise <= 0 || paise > maxPaise));
@@ -449,7 +542,9 @@ function RefundDialog({
         <Button
           variant="danger"
           disabled={busy || invalid || reason.trim().length < 3}
-          onClick={() => onConfirm({ amountPaise: paise ?? null, method, reason: reason.trim() })}
+          onClick={() =>
+            onConfirm({ amountPaise: paise ?? maxPaise, method, reason: reason.trim() })
+          }
         >
           Refund {formatINR(paise ?? maxPaise)}
         </Button>
@@ -459,7 +554,7 @@ function RefundDialog({
         <Field
           label="Amount ₹"
           htmlFor="refund-amount"
-          hint={`Up to ${formatINR(maxPaise)}. Leave empty to refund it all.`}
+          hint={`Up to ${formatINR(maxPaise)}. Leave empty for all of that.`}
         >
           <Input
             id="refund-amount"
@@ -470,6 +565,7 @@ function RefundDialog({
         </Field>
         <Field label="Refund by" htmlFor="refund-method">
           <Select id="refund-method" value={method} onChange={(e) => setMethod(e.target.value)}>
+            {onlinePaise > 0 && <option value="ONLINE">Back to the customer’s UPI or card</option>}
             <option value="CASH">Cash</option>
             <option value="UPI">UPI</option>
             <option value="CARD">Card</option>

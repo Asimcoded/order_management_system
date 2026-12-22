@@ -218,6 +218,18 @@ describe('Authentication (TASKS P1-03…P1-06)', () => {
       );
     });
 
+    it('registers devices at the same moment, each with its own code', async () => {
+      const owner = await login(app, 'alpha', cafe.ownerEmail);
+      const results = await Promise.all(
+        [1, 2, 3, 4].map((n) =>
+          as(app, 'alpha', owner.token)
+            .post('/devices', { outletId: cafe.outletId, name: `Till ${n}` })
+            .expect(201),
+        ),
+      );
+      expect(new Set(results.map((r) => r.body.code)).size).toBe(4);
+    });
+
     it('removing the device ends its PIN sessions', async () => {
       const res = await pinLogin('2468', deviceCookie).expect(200);
       const owner = await login(app, 'alpha', cafe.ownerEmail);

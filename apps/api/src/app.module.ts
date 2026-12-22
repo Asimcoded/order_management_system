@@ -11,8 +11,10 @@ import { AuthModule } from './modules/auth/auth.module';
 import { AuthGuard } from './modules/auth/auth.guard';
 import { CoreModule } from './modules/core.module';
 import { HealthModule } from './modules/health/health.module';
+import { JobsModule } from './modules/jobs/jobs.service';
 import { MailModule } from './modules/mail/mail.service';
 import { MenuModule } from './modules/menu/menu.module';
+import { NotificationsModule } from './modules/notifications/notifications.service';
 import { OrdersModule } from './modules/orders/orders.module';
 import { OutletsModule } from './modules/outlets/outlets.module';
 import { PlatformModule } from './modules/platform/platform.module';
@@ -62,6 +64,8 @@ import { TenancyModule } from './modules/tenancy/tenancy.module';
     StorageModule,
     RealtimeModule,
     MailModule,
+    JobsModule,
+    NotificationsModule,
     CoreModule,
     TenancyModule,
     HealthModule,

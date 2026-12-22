@@ -51,6 +51,8 @@ import {
   PrinterDialog,
   Stepper,
 } from './pos-dialogs';
+import { NewOnlineOrders } from '@/components/online-orders';
+import { OnlineRequestDialog, type OnlineAsk } from './online-request';
 import { PaymentDialog } from './payment';
 import { CashMovementDialog, CloseShiftDialog, OpenShiftCard } from './shift';
 
@@ -60,6 +62,7 @@ type DialogName =
   | 'customer'
   | 'approval'
   | 'payment'
+  | 'online'
   | 'held'
   | 'printer'
   | 'cash'
@@ -124,7 +127,10 @@ export function PosScreen() {
   const pendingPayment = useRef<{
     payments: TenderInput[] | null;
     buyer: BuyerInput | null;
+    ask?: OnlineAsk;
   } | null>(null);
+  /** An order made for an online payment that isn't in yet */
+  const [awaiting, setAwaiting] = useState<{ order: OrderDto; ask: OnlineAsk } | null>(null);
 
   const refreshQueue = useCallback(async () => {
     const bills = await queuedBills();
@@ -256,7 +262,8 @@ export function PosScreen() {
       offline: false,
     });
     setDialog('done');
-    setCart(emptyCart());
+    setAwaiting(null);
+    if (!awaiting) setCart(emptyCart());
     checkoutKey.current = null;
     void queryClient.invalidateQueries({ queryKey: ['orders'] });
   }
@@ -375,14 +382,28 @@ export function PosScreen() {
   async function charge(
     payments: TenderInput[] | null,
     buyer: BuyerInput | null,
-    approval?: { userId: string; pin: string },
+    { approval, ask }: { approval?: { userId: string; pin: string }; ask?: OnlineAsk } = {},
   ) {
     setBusy(true);
     setPayError(null);
     setApprovalError(null);
-    pendingPayment.current = { payments, buyer };
+    pendingPayment.current = { payments, buyer, ask };
     checkoutKey.current ??= crypto.randomUUID();
     try {
+      if (awaiting) {
+        // The order exists already: only its payment changes
+        if (ask) {
+          setAwaiting({ ...awaiting, ask });
+          setDialog('online');
+          return;
+        }
+        const settled = await api<OrderDto>(`/orders/${awaiting.order.id}/settle`, {
+          method: 'POST',
+          body: JSON.stringify({ payments, buyer }),
+        });
+        await finish(settled, payments);
+        return;
+      }
       if (!online && payments) {
         await billOffline(payments);
         return;
@@ -390,8 +411,21 @@ export function PosScreen() {
       const order = await api<OrderDto>('/orders', {
         method: 'POST',
         headers: { 'Idempotency-Key': checkoutKey.current },
-        body: JSON.stringify({ ...orderBody(cart), payments, buyer, approval: approval ?? null }),
+        body: JSON.stringify({
+          ...orderBody(cart),
+          payments,
+          buyer,
+          approval: approval ?? null,
+          awaitOnline: !!ask,
+        }),
       });
+      if (ask) {
+        setAwaiting({ order, ask });
+        setCart(emptyCart());
+        checkoutKey.current = null;
+        setDialog('online');
+        return;
+      }
       await finish(order, payments);
     } catch (error) {
       if (
@@ -406,7 +440,7 @@ export function PosScreen() {
         setDialog('approval');
         return;
       }
-      if (isNetworkError(error) && payments) {
+      if (isNetworkError(error) && payments && !awaiting) {
         setOnline(false);
         await billOffline(payments);
         return;
@@ -416,6 +450,17 @@ export function PosScreen() {
     } finally {
       setBusy(false);
     }
+  }
+
+  /** The payment window was closed: the order stays open for a while and is found under Orders */
+  function leaveAwaiting() {
+    if (awaiting) {
+      setNotice(
+        `Order #${awaiting.order.number} isn’t paid yet. Find it under Orders; it is cancelled if it isn’t paid in time.`,
+      );
+      setAwaiting(null);
+    }
+    setDialog(null);
   }
 
   const back = backHref(me);
@@ -449,6 +494,7 @@ export function PosScreen() {
           Held ({held.length})
         </Button>
       )}
+      {online && <NewOnlineOrders />}
       {can('tracker.verify_pickup') && (
         <Link href="/pickup" className="rounded-lg px-3 py-2 text-sm font-medium hover:bg-muted">
           Pickup
@@ -803,18 +849,33 @@ export function PosScreen() {
         />
       )}
       <PaymentDialog
-        open={dialog === 'payment' && !!money}
-        totalPaise={money?.totalPaise ?? 0}
-        canPayLater={cart.type === 'DINE_IN'}
+        open={dialog === 'payment' && (!!awaiting || !!money)}
+        totalPaise={awaiting?.order.balancePaise ?? money?.totalPaise ?? 0}
+        canPayLater={!awaiting && cart.type === 'DINE_IN'}
         canCash={canPay && can('payments.collect_cash')}
         canOnline={canPay && can('payments.collect_online')}
+        gateway={data.onlinePayments}
+        customerPhone={awaiting?.order.customerPhone ?? (cart.customerPhone || null)}
+        onAsk={(ask) => void charge(null, null, { ask })}
         taxInvoice={data.outlet.docType === 'TAX_INVOICE'}
         offline={!online}
         busy={busy}
         error={payError}
-        onClose={() => setDialog(null)}
+        onClose={leaveAwaiting}
         onPay={(payments, buyer) => void charge(payments, buyer)}
       />
+      {dialog === 'online' && awaiting && (
+        <OnlineRequestDialog
+          order={awaiting.order}
+          ask={awaiting.ask}
+          onPaid={(order) => void finish(order, null)}
+          onOtherWay={() => {
+            setPayError(null);
+            setDialog('payment');
+          }}
+          onClose={leaveAwaiting}
+        />
+      )}
       {dialog === 'approval' && (
         <ApprovalDialog
           open
@@ -824,7 +885,7 @@ export function PosScreen() {
           onClose={() => setDialog('payment')}
           onApprove={(approval) => {
             const p = pendingPayment.current;
-            void charge(p?.payments ?? null, p?.buyer ?? null, approval);
+            void charge(p?.payments ?? null, p?.buyer ?? null, { approval, ask: p?.ask });
           }}
         />
       )}

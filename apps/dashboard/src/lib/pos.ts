@@ -12,7 +12,9 @@ import {
   type PublicMenuItemDto,
 } from '@brewops/shared';
 import { createStore, get, set, update } from 'idb-keyval';
-import { ApiError, isNetworkError, post } from './api';
+import { useQuery } from '@tanstack/react-query';
+import { ApiError, api, isNetworkError, post } from './api';
+import { useAuth } from './auth';
 import type { ReceiptData } from './receipt';
 
 // ---------------------------------------------------------------------------
@@ -139,7 +141,19 @@ export function orderBody(cart: Cart): CreateOrderInput {
     })),
     discount: cart.discount,
     serviceCharge: cart.serviceCharge,
+    awaitOnline: false,
   };
+}
+
+/** Whether this register can show a UPI QR or send a payment link (gateway and open shift) */
+export function useOnlinePayments(): boolean {
+  const { can } = useAuth();
+  const config = useQuery({
+    queryKey: ['pos-config'],
+    queryFn: () => api<PosConfigDto>('/pos/config'),
+    enabled: can('pos.access') && can('payments.collect_online'),
+  });
+  return !!config.data?.onlinePayments && !!config.data.shift;
 }
 
 // ---------------------------------------------------------------------------

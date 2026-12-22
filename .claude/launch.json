@@ -13,6 +13,19 @@
       "runtimeArgs": ["--filter", "@brewops/dashboard", "dev"],
       "port": 3001,
       "url": "http://demo.localhost:3001"
+    },
+    {
+      "name": "web",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "@brewops/web", "dev"],
+      "port": 3000,
+      "url": "http://demo.localhost:3000"
+    },
+    {
+      "name": "payments",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["payments:simulate"],
+      "port": 4010
     }
   ]
 }

@@ -25,6 +25,8 @@ import {
   type PlanFeature,
   type RoleTemplate,
 } from '@brewops/shared';
+import { SecretBox } from '../src/common/security/secret-box';
+import { loadEnv } from '../src/config/env';
 import { PrismaClient } from '../src/generated/prisma/client';
 import { syncPermissionCatalog } from '../src/modules/rbac/catalog-sync';
 
@@ -192,6 +194,8 @@ async function seedDemoCafe() {
       },
     }));
 
+  await connectSimulator(tenant.id, outlet.id);
+
   for (const tax of DEFAULT_TAX_CLASSES) {
     await prisma.taxClass.upsert({
       where: { tenantId_name: { tenantId: tenant.id, name: tax.name } },
@@ -206,6 +210,17 @@ async function seedDemoCafe() {
   for (const template of CAFE_ROLE_TEMPLATES) {
     roles.set(template.code, (await upsertRole(tenant.id, template)).id);
   }
+  // Roles aren't changed after they are made, but this sample café should show new features
+  const acceptOnline = await prisma.permission.findUniqueOrThrow({
+    where: { key: 'orders.accept_online' },
+  });
+  await prisma.rolePermission.createMany({
+    data: ['manager', 'cashier'].map((code) => ({
+      roleId: roles.get(code)!,
+      permissionId: acceptOnline.id,
+    })),
+    skipDuplicates: true,
+  });
   const owner = await upsertUser({
     tenantId: tenant.id,
     name: 'Demo Owner',
@@ -217,6 +232,29 @@ async function seedDemoCafe() {
 }
 
 /** A small sample menu and six tables, only if the demo café has no menu yet. */
+/** With the local payment simulator configured, the demo café takes online orders right away. */
+async function connectSimulator(tenantId: string, outletId: string) {
+  const env = loadEnv();
+  if (!/^http:\/\/localhost:/.test(env.RAZORPAY_API_URL)) return;
+  if (await prisma.tenantPaymentConfig.findFirst({ where: { tenantId } })) return;
+  const secrets = new SecretBox(env);
+  await prisma.tenantPaymentConfig.create({
+    data: {
+      tenantId,
+      mode: 'TEST',
+      keyId: 'rzp_test_simulator',
+      keySecretEnc: secrets.seal('simulator-key-secret', tenantId),
+      webhookSecretEnc: secrets.seal('simulator-webhook-secret', tenantId),
+      isActive: true,
+    },
+  });
+  await prisma.outlet.update({
+    where: { id: outletId },
+    data: { acceptsOnlineOrders: true, acceptsTableOrders: true },
+  });
+  console.log('✓ demo café connected to the payment simulator');
+}
+
 async function seedDemoMenu(tenantId: string, outletId: string) {
   if (await prisma.category.count({ where: { tenantId } })) {
     console.log('- demo menu already present');

@@ -48,6 +48,8 @@ const EMPTY: Form = {
   serviceChargeEnabled: false,
   serviceChargeBp: 0,
   acceptsOnlineOrders: false,
+  acceptsTableOrders: false,
+  autoAcceptOnline: false,
   openingHours: {},
 };
 
@@ -278,6 +280,34 @@ function OutletEditor({ initial }: { initial?: OutletDto }) {
                 />
               </Field>
             )}
+          </CardContent>
+        </Card>
+
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <CardTitle>Online ordering</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3 text-sm">
+            {(
+              [
+                ['acceptsOnlineOrders', 'Pickup orders on the website (paid online)'],
+                ['acceptsTableOrders', 'Orders from the QR codes on tables'],
+                ['autoAcceptOnline', 'Send them to the kitchen without asking the counter first'],
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key} className="flex items-center gap-2">
+                <Checkbox
+                  checked={form[key]}
+                  disabled={!editable}
+                  onChange={(e) => set(key, e.target.checked)}
+                />
+                {label}
+              </label>
+            ))}
+            <p className="text-muted-foreground">
+              Customers can only order within the opening hours below. Website orders also need
+              Online payments to be connected.
+            </p>
           </CardContent>
         </Card>
 

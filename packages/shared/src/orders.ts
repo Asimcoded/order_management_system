@@ -58,7 +58,7 @@ export const ORDER_TRANSITIONS: Readonly<
 > = {
   PENDING_PAYMENT: { PLACED: [], CANCELLED: ['orders.cancel'] },
   PLACED: {
-    ACCEPTED: ['orders.update_status', 'kitchen.update_status'],
+    ACCEPTED: ['orders.update_status', 'kitchen.update_status', 'orders.accept_online'],
     CANCELLED: ['orders.cancel'],
   },
   ACCEPTED: { PREPARING: ['kitchen.update_status'], CANCELLED: ['orders.cancel'] },
@@ -256,6 +256,8 @@ export const createOrderSchema = z
     serviceCharge: z.boolean().default(true),
     /** Pay now (split allowed). Leave out to pay later (dine-in only). */
     payments: z.array(tenderSchema).max(5).nullish(),
+    /** The customer pays by UPI QR or payment link: the order waits for the gateway (P5-08) */
+    awaitOnline: z.boolean().default(false),
     buyer: buyerSchema.nullish(),
     offline: offlineOrderSchema.nullish(),
   })
@@ -269,6 +271,13 @@ export const createOrderSchema = z
     }
     if (o.type === 'TAKEAWAY' && o.tableId) {
       ctx.addIssue({ code: 'custom', path: ['tableId'], message: 'Takeaway orders have no table' });
+    }
+    if (o.awaitOnline && (o.payments?.length || o.offline || o.buyer)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['awaitOnline'],
+        message: 'An order waiting for an online payment can’t have other payments or a GSTIN',
+      });
     }
     if (o.offline && o.offline.lines.length !== o.lines.length) {
       ctx.addIssue({ code: 'custom', path: ['offline', 'lines'], message: 'Lines don’t match' });
@@ -288,7 +297,8 @@ export type SettleOrderInput = z.infer<typeof settleOrderSchema>;
 export const refundOrderSchema = z.object({
   /** Leave out for a full refund */
   amountPaise: paise.min(1).nullish(),
-  method: z.enum(COUNTER_PAYMENT_METHODS).default('CASH'),
+  /** ONLINE sends it back through the gateway, to the account it was paid from */
+  method: z.enum(PAYMENT_METHODS).default('CASH'),
   reason: text(200).min(3, 'Give a reason'),
 });
 export type RefundOrderInput = z.infer<typeof refundOrderSchema>;
@@ -408,6 +418,10 @@ export interface OrderDto extends OrderTicketDto {
   paidPaise: number;
   refundedPaise: number;
   balancePaise: number;
+  /** Paid through the gateway and not refunded yet: the most that can go back that way */
+  onlineRefundablePaise: number;
+  /** Gateway refunds, with how far the gateway is */
+  gatewayRefunds: { amountPaise: number; status: 'PENDING' | 'PROCESSED' | 'FAILED' }[];
   payments: PaymentDto[];
   invoice: { id: string; number: string; status: 'ISSUED' | 'CANCELLED' } | null;
   history: {
@@ -567,6 +581,8 @@ export interface PosConfigDto {
   itemTax: Record<string, { rateBp: number; sacHsnCode: string }>;
   /** The outlet's counter menu (same as the public menu, POS channel) */
   menu: PublicMenuDto;
+  /** The café has a gateway connected: UPI QR and payment links can be used */
+  onlinePayments: boolean;
 }
 
 /** Socket.IO events (PROJECT_PLAN §3) */

@@ -4,6 +4,7 @@ import { requestContext } from '../../common/context/request-context';
 import { sellerOf } from '../billing/invoices.service';
 import { PublicMenuService } from '../menu/public-menu.service';
 import { OrdersService } from '../orders/orders.service';
+import { GatewayService } from '../payments/gateway.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ShiftsService } from './shifts.service';
 
@@ -14,6 +15,7 @@ export class PosService {
     private readonly shifts: ShiftsService,
     private readonly orders: OrdersService,
     private readonly menu: PublicMenuService,
+    private readonly gateway: GatewayService,
   ) {}
 
   async config(): Promise<PosConfigDto> {
@@ -29,29 +31,39 @@ export class PosService {
         })
       : null;
     const now = new Date();
-    const [shift, tables, discount, approvers, items, defaultTax, menu, lastOffline] =
-      await Promise.all([
-        this.shifts.currentDto(),
-        db.diningTable.findMany({
-          where: { outletId, isActive: true },
-          select: { id: true, name: true },
-          orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-        }),
-        this.orders.discountLimit(ctx.userId!, outletId),
-        this.orders.approvers(outletId),
-        db.menuItem.findMany({
-          where: { archivedAt: null },
-          select: { id: true, taxClass: { select: { rateBp: true, sacHsnCode: true } } },
-        }),
-        db.taxClass.findFirst({ where: { isDefault: true, isActive: true } }),
-        this.menu.forOutlet(outletId, 'POS'),
-        device
-          ? db.invoice.aggregate({
-              where: { deviceId: device.id, offline: true, financialYear: financialYearLabel(now) },
-              _max: { sequence: true },
-            })
-          : null,
-      ]);
+    const [
+      shift,
+      tables,
+      discount,
+      approvers,
+      items,
+      defaultTax,
+      menu,
+      lastOffline,
+      onlinePayments,
+    ] = await Promise.all([
+      this.shifts.currentDto(),
+      db.diningTable.findMany({
+        where: { outletId, isActive: true },
+        select: { id: true, name: true },
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+      }),
+      this.orders.discountLimit(ctx.userId!, outletId),
+      this.orders.approvers(outletId),
+      db.menuItem.findMany({
+        where: { archivedAt: null },
+        select: { id: true, taxClass: { select: { rateBp: true, sacHsnCode: true } } },
+      }),
+      db.taxClass.findFirst({ where: { isDefault: true, isActive: true } }),
+      this.menu.forOutlet(outletId, 'POS'),
+      device
+        ? db.invoice.aggregate({
+            where: { deviceId: device.id, offline: true, financialYear: financialYearLabel(now) },
+            _max: { sequence: true },
+          })
+        : null,
+      this.gateway.isActive(),
+    ]);
     return {
       outlet: {
         id: outlet.id,
@@ -81,6 +93,7 @@ export class PosService {
         items.map((i) => [i.id, { rateBp: i.taxClass.rateBp, sacHsnCode: i.taxClass.sacHsnCode }]),
       ),
       menu,
+      onlinePayments,
     };
   }
 }

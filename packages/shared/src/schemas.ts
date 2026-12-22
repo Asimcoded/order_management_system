@@ -169,6 +169,10 @@ const outletFields = {
   serviceChargeEnabled: z.boolean().default(false),
   serviceChargeBp: z.number().int().min(0).max(2000).default(0),
   acceptsOnlineOrders: z.boolean().default(false),
+  /** Customers order from the table's QR code */
+  acceptsTableOrders: z.boolean().default(false),
+  /** Website and table orders go straight to the kitchen, without someone accepting them */
+  autoAcceptOnline: z.boolean().default(false),
   openingHours: openingHoursSchema.default({}),
 };
 

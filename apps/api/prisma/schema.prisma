@@ -223,6 +223,14 @@ model Tenant {
   invoiceLines       InvoiceLine[]
   creditNotes        CreditNote[]
 
+  paymentConfig    TenantPaymentConfig?
+  customers        Customer[]
+  customerSessions CustomerSession[]
+  paymentIntents   PaymentIntent[]
+  gatewayRefunds   GatewayRefund[]
+  webhookEvents    WebhookEvent[]
+  notifications    Notification[]
+
   @@map("tenants")
 }
 
@@ -253,6 +261,8 @@ model Outlet {
   serviceChargeBp      Int                 @default(0) @map("service_charge_bp")
   openingHours         Json                @default("{}") @map("opening_hours")
   acceptsOnlineOrders  Boolean             @default(false) @map("accepts_online_orders")
+  acceptsTableOrders   Boolean             @default(false) @map("accepts_table_orders")
+  autoAcceptOnline     Boolean             @default(false) @map("auto_accept_online")
   isActive             Boolean             @default(true) @map("is_active")
   createdAt            DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -678,6 +688,9 @@ model Order {
   customerPhone        String?       @map("customer_phone")
   /// When the customer agreed to us keeping their phone number (DPDP Act)
   customerConsentAt    DateTime?     @map("customer_consent_at") @db.Timestamptz(3)
+  customerId           String?       @map("customer_id") @db.Uuid
+  /// Waiting for an online payment until then; cancelled afterwards
+  paymentDueAt         DateTime?     @map("payment_due_at") @db.Timestamptz(3)
   notes                String?
   docType              DocType       @map("doc_type")
   pricesIncludeTax     Boolean       @map("prices_include_tax")
@@ -722,6 +735,9 @@ model Order {
   payments    Payment[]
   invoice     Invoice?
   creditNotes CreditNote[]
+  customer    Customer?            @relation(fields: [customerId], references: [id])
+  intents     PaymentIntent[]
+  refunds     GatewayRefund[]
 
   @@unique([tenantId, idempotencyKey])
   @@unique([outletId, businessDate, number])
@@ -729,6 +745,8 @@ model Order {
   @@index([tenantId])
   @@index([outletId, createdAt])
   @@index([outletId, status])
+  @@index([customerId, createdAt])
+  @@index([status, paymentDueAt])
   @@map("orders")
 }
 
@@ -1006,4 +1024,220 @@ model CreditNote {
   @@index([tenantId])
   @@index([invoiceId])
   @@map("credit_notes")
+}
+
+// ---------------------------------------------------------------------------
+// Online ordering and gateway payments (Phase 5)
+// ---------------------------------------------------------------------------
+
+enum GatewayProvider {
+  RAZORPAY
+}
+
+enum GatewayMode {
+  TEST
+  LIVE
+}
+
+enum PaymentIntentKind {
+  /// Website checkout
+  CHECKOUT
+  /// UPI QR shown at the counter
+  QR
+  /// Payment link sent by SMS
+  LINK
+}
+
+enum PaymentIntentStatus {
+  CREATED
+  PAID
+  /// Given up: order cancelled, paid another way, or replaced
+  CLOSED
+}
+
+enum GatewayRefundStatus {
+  PENDING
+  PROCESSED
+  FAILED
+}
+
+enum WebhookEventStatus {
+  RECEIVED
+  PROCESSED
+  IGNORED
+  FAILED
+}
+
+enum NotificationStatus {
+  QUEUED
+  SENT
+  FAILED
+}
+
+/// The café's own gateway account. Secrets are AES-256-GCM ciphertext (SECRETS_ENCRYPTION_KEYS).
+model TenantPaymentConfig {
+  id               String          @id @default(uuid(7)) @db.Uuid
+  tenantId         String          @unique @map("tenant_id") @db.Uuid
+  provider         GatewayProvider @default(RAZORPAY)
+  mode             GatewayMode
+  keyId            String          @map("key_id")
+  keySecretEnc     String          @map("key_secret_enc")
+  webhookSecretEnc String?         @map("webhook_secret_enc")
+  isActive         Boolean         @default(true) @map("is_active")
+  /// Last time the gateway accepted the keys
+  verifiedAt       DateTime?       @map("verified_at") @db.Timestamptz(3)
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@map("tenant_payment_configs")
+}
+
+/// A customer who signed in with their phone. Deleting the account clears the personal fields.
+model Customer {
+  id                 String    @id @default(uuid(7)) @db.Uuid
+  tenantId           String    @map("tenant_id") @db.Uuid
+  phone              String?
+  name               String?
+  email              String?
+  /// Agreed to sign-in and order messages
+  consentAt          DateTime  @map("consent_at") @db.Timestamptz(3)
+  /// Agreed to offers; NULL = no promotional messages
+  marketingConsentAt DateTime? @map("marketing_consent_at") @db.Timestamptz(3)
+  deletedAt          DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant   Tenant            @relation(fields: [tenantId], references: [id])
+  sessions CustomerSession[]
+  orders   Order[]
+
+  @@unique([tenantId, phone])
+  @@map("customers")
+}
+
+model CustomerSession {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  customerId String   @map("customer_id") @db.Uuid
+  /// SHA-256 of the cookie's random token
+  tokenHash  String   @unique @map("token_hash")
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id])
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([customerId])
+  @@map("customer_sessions")
+}
+
+/// One request for money at the gateway: a checkout, a UPI QR or a payment link
+model PaymentIntent {
+  id               String              @id @default(uuid(7)) @db.Uuid
+  tenantId         String              @map("tenant_id") @db.Uuid
+  outletId         String              @map("outlet_id") @db.Uuid
+  orderId          String              @map("order_id") @db.Uuid
+  kind             PaymentIntentKind
+  provider         GatewayProvider     @default(RAZORPAY)
+  /// order_… / qr_… / plink_…
+  gatewayId        String              @map("gateway_id")
+  amountPaise      Int                 @map("amount_paise")
+  status           PaymentIntentStatus @default(CREATED)
+  /// pay_… once paid
+  gatewayPaymentId String?             @map("gateway_payment_id")
+  /// QR picture or link address
+  url              String?
+  expiresAt        DateTime            @map("expires_at") @db.Timestamptz(3)
+  /// Last time the gateway was asked about it (missed webhooks)
+  checkedAt        DateTime            @default(now()) @map("checked_at") @db.Timestamptz(3)
+  /// Counter payments belong to the shift that asked for them
+  shiftId          String?             @map("shift_id") @db.Uuid
+  deviceId         String?             @map("device_id") @db.Uuid
+  userId           String?             @map("user_id") @db.Uuid
+  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  order  Order  @relation(fields: [orderId], references: [id])
+
+  @@unique([tenantId, gatewayId])
+  @@index([orderId])
+  @@index([createdAt])
+  @@map("payment_intents")
+}
+
+/// Money to send back through the gateway. Written with the change that causes it, sent right after,
+/// and retried by a job until the gateway takes it; its id is the idempotency key.
+model GatewayRefund {
+  id               String              @id @default(uuid(7)) @db.Uuid
+  tenantId         String              @map("tenant_id") @db.Uuid
+  outletId         String              @map("outlet_id") @db.Uuid
+  orderId          String              @map("order_id") @db.Uuid
+  gatewayPaymentId String              @map("gateway_payment_id")
+  amountPaise      Int                 @map("amount_paise")
+  reason           String
+  /// A payment the order didn't need (late or double): it was never on the bill
+  unneeded         Boolean             @default(false)
+  status           GatewayRefundStatus @default(PENDING)
+  gatewayRefundId  String?             @map("gateway_refund_id")
+  attempts         Int                 @default(0)
+  nextAttemptAt    DateTime            @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  lastError        String?             @map("last_error")
+  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  order  Order  @relation(fields: [orderId], references: [id])
+
+  @@index([tenantId])
+  @@index([orderId])
+  @@index([status, nextAttemptAt])
+  @@map("gateway_refunds")
+}
+
+/// Webhooks with a valid signature, as received. The unique event id makes redelivery harmless.
+model WebhookEvent {
+  id          String             @id @default(uuid(7)) @db.Uuid
+  tenantId    String             @map("tenant_id") @db.Uuid
+  provider    GatewayProvider    @default(RAZORPAY)
+  eventId     String             @map("event_id")
+  type        String
+  payload     Json
+  status      WebhookEventStatus @default(RECEIVED)
+  error       String?
+  receivedAt  DateTime           @default(now()) @map("received_at") @db.Timestamptz(3)
+  processedAt DateTime?          @map("processed_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, provider, eventId])
+  @@map("webhook_events")
+}
+
+/// Messages to customers. Sent by a background job with retries, so ordering never waits for them.
+model Notification {
+  id        String             @id @default(uuid(7)) @db.Uuid
+  tenantId  String             @map("tenant_id") @db.Uuid
+  orderId   String?            @map("order_id") @db.Uuid
+  template  String
+  /// Phone number; cleared when the customer deletes their data
+  recipient String
+  /// Values for the template's variables, in order
+  variables String[]
+  marketing Boolean            @default(false)
+  status    NotificationStatus @default(QUEUED)
+  attempts  Int                @default(0)
+  lastError String?            @map("last_error")
+  sentAt    DateTime?          @map("sent_at") @db.Timestamptz(3)
+  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  /// One message per order and kind, however often the status flips
+  @@unique([orderId, template])
+  @@index([tenantId])
+  @@index([status, createdAt])
+  @@map("notifications")
 }

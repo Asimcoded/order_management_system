@@ -5,6 +5,7 @@ import {
   TRACKER_EVENTS,
   TRACKER_STEPS,
   trackerStep,
+  type CheckoutDto,
   type OrderStatus,
   type TrackerDto,
 } from '@brewops/shared';
@@ -14,9 +15,14 @@ import { QrCode } from '@brewops/ui/qr';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
+import { api } from '../../../lib/api';
+import { payOnline } from '../../../lib/pay';
 
 const HEADLINES: Record<OrderStatus, [title: string, body: string]> = {
-  PENDING_PAYMENT: ['Waiting for payment', 'We start as soon as the payment is through.'],
+  PENDING_PAYMENT: [
+    'Waiting for payment',
+    'We start as soon as it’s paid. Unpaid orders are cancelled after 15 minutes.',
+  ],
   PLACED: ['We’ve got your order', 'The kitchen will start on it soon.'],
   ACCEPTED: ['We’ve got your order', 'The kitchen will start on it soon.'],
   PREPARING: ['Being prepared', 'Keep this page open. It changes when your order is ready.'],
@@ -148,9 +154,9 @@ export function Tracker({ orderRef }: { orderRef: string }) {
         </div>
       </header>
 
-      {step !== null && <Steps step={step} ready={ready} />}
+      {step !== null && order.status !== 'PENDING_PAYMENT' && <Steps step={step} ready={ready} />}
 
-      {!over && (
+      {!over && order.status !== 'PENDING_PAYMENT' && (
         <section
           aria-label="Your pickup code"
           className="flex flex-col items-center gap-2 rounded-3xl bg-white p-6 text-black shadow-sm"
@@ -170,7 +176,11 @@ export function Tracker({ orderRef }: { orderRef: string }) {
         </section>
       )}
 
-      {!over && !ready && (
+      {!over && order.canPay && (
+        <PayNow token={order.token} onDone={() => setAttempt((n) => n + 1)} />
+      )}
+
+      {!over && !ready && order.status !== 'PENDING_PAYMENT' && (
         <Button variant="outline" size="lg" aria-pressed={chime.on} onClick={chime.toggle}>
           {chime.on ? 'Sound on: we’ll chime when it’s ready' : 'Play a sound when it’s ready'}
         </Button>
@@ -181,6 +191,34 @@ export function Tracker({ orderRef }: { orderRef: string }) {
         </p>
       )}
     </Shell>
+  );
+}
+
+/** For an online order whose payment window was closed, and a table's bill */
+function PayNow({ token, onDone }: { token: string; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const pay = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await payOnline(
+        token,
+        await api<CheckoutDto>(`/orders/${token}/checkout`, { method: 'POST' }),
+      );
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setBusy(false);
+    onDone();
+  };
+  return (
+    <>
+      {error && <Alert className="bg-card">{error}</Alert>}
+      <Button size="lg" disabled={busy} onClick={() => void pay()}>
+        {busy ? 'Opening payment…' : 'Pay now'}
+      </Button>
+    </>
   );
 }
 

@@ -101,6 +101,8 @@ export interface OutletDto {
   serviceChargeEnabled: boolean;
   serviceChargeBp: number;
   acceptsOnlineOrders: boolean;
+  acceptsTableOrders: boolean;
+  autoAcceptOnline: boolean;
   openingHours: Partial<
     Record<'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun', { open: string; close: string }[]>
   >;
@@ -291,6 +293,13 @@ export interface PublicMenuDto {
     pricesIncludeTax: boolean;
     fssaiNo: string | null;
     acceptsOnlineOrders: boolean;
+    acceptsTableOrders: boolean;
+    /** The café's payment gateway is connected */
+    onlinePayments: boolean;
+    /** Within its opening hours now */
+    open: boolean;
+    /** "tomorrow at 8:00 am", when closed */
+    opensAt: string | null;
   };
   channel: 'POS' | 'ONLINE' | 'TABLE';
   categories: {

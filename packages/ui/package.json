@@ -5,6 +5,7 @@
   "description": "Shared React components and design tokens (shadcn/ui style) for web and dashboard.",
   "exports": {
     ".": "./src/index.ts",
+    "./dialog": "./src/dialog.tsx",
     "./chime": "./src/use-chime.ts",
     "./qr": "./src/qr.tsx",
     "./styles.css": "./src/styles.css"

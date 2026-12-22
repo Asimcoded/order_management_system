@@ -19,9 +19,11 @@ const PICKUP_SELECT = {
   status: true,
   createdAt: true,
   statusChangedAt: true,
+  totalPaise: true,
+  paidPaise: true,
   items: { select: { quantity: true } },
   outlet: { select: { name: true } },
-  tenant: { select: { name: true } },
+  tenant: { select: { name: true, paymentConfig: { select: { isActive: true } } } },
 } satisfies Prisma.OrderSelect;
 export type PickupOrder = Prisma.OrderGetPayload<{ select: typeof PICKUP_SELECT }>;
 
@@ -132,6 +134,10 @@ export class PickupService {
       status: order.status,
       type: order.type,
       itemCount: order.items.reduce((sum, item) => sum + item.quantity, 0),
+      canPay:
+        order.totalPaise > order.paidPaise &&
+        !['CANCELLED', 'REFUNDED'].includes(order.status) &&
+        !!order.tenant.paymentConfig?.isActive,
       createdAt: order.createdAt.toISOString(),
       statusChangedAt: order.statusChangedAt.toISOString(),
     };

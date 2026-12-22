@@ -10,6 +10,7 @@ import {
   OPEN_ORDER_STATUSES,
   ORDER_EVENTS,
   ORDER_STATUS_LABELS,
+  PAYMENT_WINDOW_MS,
   TRACKER_EVENTS,
   calculateBill,
   canTransition,
@@ -17,7 +18,6 @@ import {
   formatINR,
   istDayBounds,
   nextKitchenStatus,
-  toIstParts,
   transitionPermissions,
   type Bill,
   type BoardEntryDto,
@@ -34,9 +34,11 @@ import {
 } from '@brewops/shared';
 import { requestContext } from '../../common/context/request-context';
 import { isUniqueViolation } from '../../common/prisma-errors';
-import type { Prisma } from '../../generated/prisma/client';
+import type { PaymentIntent, Prisma } from '../../generated/prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { AuthService } from '../auth/auth.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { GatewayService, NOT_CONNECTED } from '../payments/gateway.service';
 import { InvoicesService } from '../billing/invoices.service';
 import { MenuPricingService } from '../menu/menu-pricing.service';
 import { ShiftsService } from '../pos/shifts.service';
@@ -44,6 +46,8 @@ import { PrismaService, type TransactionClient } from '../prisma/prisma.service'
 import { PermissionResolverService } from '../rbac/permission-resolver.service';
 import { EventsService, rooms } from '../realtime/events.service';
 import { PickupService } from '../tracker/pickup.service';
+import { businessDate } from './business-date';
+import { COUNTER_ACCEPTED, orderRow, paidSteps, type HistoryStep } from './order-row';
 import {
   ORDER_INCLUDE,
   TICKET_INCLUDE,
@@ -59,7 +63,7 @@ const OFFLINE_COMPLETED_AFTER_MS = 2 * 60 * 60 * 1000;
  * Orders of one outlet queue on its order-number and invoice-series rows, so in a rush a
  * transaction may wait a little for its turn (and for a pooled connection).
  */
-const BILLING_TX = { maxWait: 10_000, timeout: 20_000 };
+export const BILLING_TX = { maxWait: 10_000, timeout: 20_000 };
 const CHANGED_MEANWHILE = 'This order was just changed by someone else. Refresh and try again.';
 
 const TENDER_PERMISSION: Record<TenderInput['method'], PermissionKey> = {
@@ -67,13 +71,6 @@ const TENDER_PERMISSION: Record<TenderInput['method'], PermissionKey> = {
   UPI: 'payments.collect_online',
   CARD: 'payments.collect_online',
 };
-
-interface HistoryStep {
-  from: OrderStatus | null;
-  to: OrderStatus;
-  userId: string | null;
-  reason?: string | null;
-}
 
 /**
  * Orders (TASKS P3-03, P3-04, P3-07, P3-09, P3-14). Prices always come from the server's menu;
@@ -91,6 +88,8 @@ export class OrdersService {
     private readonly resolver: PermissionResolverService,
     private readonly auth: AuthService,
     private readonly pickup: PickupService,
+    private readonly gateway: GatewayService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   // -------------------------------------------------------------------------
@@ -209,6 +208,12 @@ export class OrdersService {
         shiftId = (await this.shifts.requireOpen()).id;
       }
       this.checkTenderTotal(tenders, bill.totalPaise);
+    } else if (input.awaitOnline) {
+      if (!ctx.permissions?.has('payments.collect_online')) {
+        throw new ForbiddenException('You don’t have permission to take online payments');
+      }
+      await this.shifts.requireOpen();
+      if (!(await this.gateway.isActive())) throw new ConflictException(NOT_CONNECTED);
     } else if (input.type !== 'DINE_IN') {
       throw new BadRequestException('Takeaway orders are paid when they are placed');
     }
@@ -222,16 +227,10 @@ export class OrdersService {
     }
 
     // 5. Counter orders are accepted straight away (the cashier took them)
-    const history: HistoryStep[] = [
-      { from: null, to: 'PLACED', userId: ctx.userId ?? null },
-      {
-        from: 'PLACED',
-        to: 'ACCEPTED',
-        userId: null,
-        reason: 'Counter order, accepted automatically',
-      },
-    ];
-    let status: OrderStatus = 'ACCEPTED';
+    const history: HistoryStep[] = input.awaitOnline
+      ? [{ from: null, to: 'PENDING_PAYMENT', userId: ctx.userId ?? null }]
+      : [{ from: null, to: 'PLACED', userId: ctx.userId ?? null }, COUNTER_ACCEPTED];
+    let status: OrderStatus = input.awaitOnline ? 'PENDING_PAYMENT' : 'ACCEPTED';
     if (offline && now.getTime() - at.getTime() > OFFLINE_COMPLETED_AFTER_MS) {
       status = 'COMPLETED';
       history.push({
@@ -251,80 +250,32 @@ export class OrdersService {
       orderId = await this.prisma.transaction(async (tx) => {
         const number = await this.nextOrderNumber(tx, tenantId, outletId, at);
         const order = await tx.order.create({
-          data: {
+          data: orderRow({
             tenantId,
-            outletId,
+            outlet,
             number,
             pickupCode,
-            businessDate: businessDate(at),
             channel: 'POS',
             type: input.type,
             status,
-            paymentStatus: paid > 0 ? 'PAID' : 'UNPAID',
-            tableId: table?.id ?? null,
-            tableName: table?.name ?? null,
-            customerName: input.customerName ?? null,
-            customerPhone: input.customerPhone ?? null,
-            customerConsentAt: input.customerPhone ? at : null,
-            notes: input.notes ?? null,
-            docType: bill.docType,
-            pricesIncludeTax: outlet.pricesIncludeTax,
-            subtotalPaise: bill.subtotalPaise,
-            discountType: bill.discountPaise ? input.discount!.type : null,
-            discountValue: bill.discountPaise ? input.discount!.value : null,
-            discountReason: bill.discountPaise ? (input.discount!.reason ?? null) : null,
-            discountPaise: bill.discountPaise,
-            discountApprovedById: approvedById,
+            table,
+            customerName: input.customerName,
+            customerPhone: input.customerPhone,
+            notes: input.notes,
+            bill,
             serviceChargeBp,
-            serviceChargePaise: bill.serviceChargePaise,
-            taxablePaise: bill.taxablePaise,
-            cgstPaise: bill.cgstPaise,
-            sgstPaise: bill.sgstPaise,
-            igstPaise: bill.igstPaise,
-            roundOffPaise: bill.roundOffPaise,
-            totalPaise: bill.totalPaise,
-            taxSummary: bill.taxSummary as unknown as Prisma.InputJsonValue,
+            discount: input.discount,
+            discountApprovedById: approvedById,
             paidPaise: paid,
+            paymentDueAt: input.awaitOnline ? new Date(at.getTime() + PAYMENT_WINDOW_MS) : null,
             idempotencyKey: key,
-            placedById: ctx.userId ?? null,
-            deviceId: ctx.deviceId ?? null,
+            placedById: ctx.userId,
+            deviceId: ctx.deviceId,
             offline: !!offline,
-            offlineCreatedAt: offline ? at : null,
-            createdAt: at,
-            statusChangedAt: at,
-            items: {
-              create: priced.map((line, i) => {
-                const b = bill.lines[i]!;
-                return {
-                  tenantId,
-                  menuItemId: line.menuItemId,
-                  variantId: line.variantId,
-                  name: line.name,
-                  quantity: line.quantity,
-                  unitPricePaise: b.unitPricePaise,
-                  grossPaise: b.grossPaise,
-                  discountPaise: b.discountPaise,
-                  taxablePaise: b.taxablePaise,
-                  taxRateBp: b.taxRateBp,
-                  sacHsnCode: line.sacHsnCode,
-                  cgstPaise: b.cgstPaise,
-                  sgstPaise: b.sgstPaise,
-                  igstPaise: b.igstPaise,
-                  totalPaise: b.totalPaise,
-                  notes: input.lines[i]!.notes ?? null,
-                  sortOrder: i,
-                  modifiers: {
-                    create: line.modifiers.map((m) => ({
-                      tenantId,
-                      modifierId: m.id,
-                      name: m.name,
-                      pricePaise: m.pricePaise,
-                    })),
-                  },
-                };
-              }),
-            },
-          },
+            at,
+            lines: priced,
+            lineNotes: input.lines.map((l) => l.notes),
+          }),
           include: { items: { orderBy: { sortOrder: 'asc' }, include: { modifiers: true } } },
         });
         await this.writeHistory(tx, order.id, history, at);
@@ -391,7 +342,8 @@ export class OrdersService {
     }
 
     const dto = await this.get(orderId);
-    await this.publish(ORDER_EVENTS.created, dto);
+    // An order still waiting for its payment isn't news for the kitchen yet
+    await this.publish(input.awaitOnline ? ORDER_EVENTS.updated : ORDER_EVENTS.created, dto);
     return dto;
   }
 
@@ -487,7 +439,7 @@ export class OrdersService {
     await this.prisma.transaction(async (tx) => {
       await this.move(tx, order, to, ctx.userId ?? null);
     });
-    // Side effects per stage arrive with later phases: stock deduction (P6), SMS alerts (P5).
+    // Stock deduction arrives with Phase 6
     const dto = await this.get(id);
     await this.publish(ORDER_EVENTS.statusChanged, dto);
     return dto;
@@ -549,6 +501,9 @@ export class OrdersService {
       );
     }
     const refundShift = ctx.deviceId ? await this.shifts.current(ctx.deviceId) : null;
+    const paidOnline = order.payments
+      .filter((p) => p.kind === 'PAYMENT' && p.method === 'ONLINE')
+      .reduce((sum, p) => sum + p.amountPaise, 0);
     await this.prisma.transaction(async (tx) => {
       await this.move(tx, order, 'CANCELLED', ctx.userId ?? null, reason, {
         cancelReason: reason,
@@ -559,6 +514,7 @@ export class OrdersService {
       if (order.invoice?.status === 'ISSUED') {
         await this.invoices.cancel(tx, order.invoice.id, reason);
       }
+      if (paidOnline > 0) await this.gateway.queueRefund(tx, order, paidOnline, reason);
       for (const payment of order.payments.filter((p) => p.kind === 'PAYMENT')) {
         const originalShift = payment.shiftId
           ? await tx.shift.findFirst({
@@ -575,7 +531,11 @@ export class OrdersService {
             method: payment.method,
             amountPaise: payment.amountPaise,
             reference: 'Order cancelled',
-            shiftId: refundShift?.id ?? originalShift?.id ?? null,
+            // Online money doesn't pass through this register, unless it asked for it
+            shiftId:
+              payment.method === 'ONLINE'
+                ? payment.shiftId
+                : (refundShift?.id ?? originalShift?.id ?? null),
             deviceId: ctx.deviceId ?? null,
             userId: ctx.userId ?? null,
           },
@@ -596,9 +556,165 @@ export class OrdersService {
         tx,
       );
     });
+    await this.gateway.closeIntents(order.id);
+    if (paidOnline > 0) await this.gateway.sendRefunds({ orderId: order.id });
     const dto = await this.get(id);
     await this.publish(ORDER_EVENTS.statusChanged, dto);
     return dto;
+  }
+
+  /** The café can't take a website or table order: cancelled, refunded and the customer told (TC-ORD-13). */
+  async reject(id: string, reason: string): Promise<OrderDto> {
+    const order = await this.find(id);
+    if (order.channel === 'POS' || order.status !== 'PLACED') {
+      throw new ConflictException('Only a new online order can be rejected');
+    }
+    return this.cancel(id, reason);
+  }
+
+  /** A manager looked at a flagged order (offline bill, payment problem). */
+  async clearFlag(id: string): Promise<OrderDto> {
+    const order = await this.find(id);
+    if (order.syncConflict) {
+      await this.prisma.db.order.update({ where: { id }, data: { syncConflict: null } });
+      await this.audit.record({
+        action: 'order.checked',
+        entity: 'order',
+        entityId: id,
+        before: { message: order.syncConflict },
+      });
+    }
+    const dto = await this.get(id);
+    await this.publish(ORDER_EVENTS.updated, dto);
+    return dto;
+  }
+
+  /**
+   * Money captured by the gateway for one of our payment requests. Called by webhooks, the
+   * customer's browser and the payments job, in any order and any number of times: the order row is
+   * locked and each gateway payment counts once (TC-PAY-05, 06, 08, 09).
+   */
+  async recordOnlinePayment(
+    intent: PaymentIntent,
+    payment: { id: string; amountPaise: number; currency: string },
+  ): Promise<'PAID' | 'DUPLICATE' | 'UNNEEDED' | 'MISMATCH'> {
+    const at = new Date();
+    let placed = false;
+    const result = await this.prisma.transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM orders WHERE id = ${intent.orderId}::uuid FOR UPDATE`;
+      const { gatewayPaymentId } = await tx.paymentIntent.findFirstOrThrow({
+        where: { id: intent.id },
+      });
+      if (gatewayPaymentId === payment.id) return 'DUPLICATE';
+      const seen =
+        (await tx.payment.findFirst({
+          where: { method: 'ONLINE', kind: 'PAYMENT', reference: payment.id },
+          select: { id: true },
+        })) ??
+        (await tx.gatewayRefund.findFirst({
+          where: { unneeded: true, gatewayPaymentId: payment.id },
+          select: { id: true },
+        }));
+      if (seen) return 'DUPLICATE';
+
+      if (payment.amountPaise !== intent.amountPaise || payment.currency !== 'INR') {
+        await tx.paymentIntent.update({
+          where: { id: intent.id },
+          data: { status: 'CLOSED', gatewayPaymentId: payment.id },
+        });
+        await this.gateway.flag(
+          tx,
+          intent.orderId,
+          `Online payment ${payment.id} was for ${payment.currency} ${(payment.amountPaise / 100).toFixed(2)}, not ${formatINR(intent.amountPaise)}; check it in Razorpay`,
+        );
+        return 'MISMATCH';
+      }
+
+      const order = await tx.order.findFirstOrThrow({
+        where: { id: intent.orderId },
+        include: {
+          items: { include: { modifiers: true }, orderBy: { sortOrder: 'asc' } },
+          outlet: { select: { autoAcceptOnline: true } },
+        },
+      });
+      await tx.paymentIntent.update({
+        where: { id: intent.id },
+        data: { status: 'PAID', gatewayPaymentId: payment.id },
+      });
+
+      const over = order.status === 'CANCELLED' || order.status === 'REFUNDED';
+      if (over || order.totalPaise - order.paidPaise !== payment.amountPaise) {
+        await tx.gatewayRefund.create({
+          data: {
+            tenantId: order.tenantId,
+            outletId: order.outletId,
+            orderId: order.id,
+            gatewayPaymentId: payment.id,
+            amountPaise: payment.amountPaise,
+            reason: over ? 'Paid after the order was cancelled' : 'The order was already paid',
+            unneeded: true,
+          },
+        });
+        await this.gateway.flag(
+          tx,
+          order.id,
+          `${formatINR(payment.amountPaise)} was paid online ${over ? 'after the order was cancelled' : 'although the order was already paid'} (${payment.id}); it is being refunded`,
+        );
+        return 'UNNEEDED';
+      }
+
+      await tx.payment.create({
+        data: {
+          tenantId: order.tenantId,
+          outletId: order.outletId,
+          orderId: order.id,
+          kind: 'PAYMENT',
+          method: 'ONLINE',
+          amountPaise: payment.amountPaise,
+          reference: payment.id,
+          shiftId: intent.shiftId,
+          deviceId: intent.deviceId,
+          userId: intent.userId,
+          createdAt: at,
+        },
+      });
+      const steps =
+        order.status === 'PENDING_PAYMENT'
+          ? paidSteps(order.channel, order.outlet.autoAcceptOnline, null)
+          : [];
+      placed = steps.length > 0;
+      await tx.order.update({
+        where: { id: order.id },
+        data: {
+          paidPaise: order.totalPaise,
+          paymentStatus: 'PAID',
+          paymentDueAt: null,
+          ...(placed ? { status: steps.at(-1)!.to, statusChangedAt: at } : {}),
+        },
+      });
+      if (placed) await this.writeHistory(tx, order.id, steps, at);
+      await this.invoices.issue(tx, order, { at });
+      await this.audit.record(
+        {
+          action: 'order.paid_online',
+          entity: 'order',
+          entityId: order.id,
+          after: { paymentId: payment.id, amountPaise: payment.amountPaise },
+        },
+        tx,
+      );
+      return 'PAID';
+    }, BILLING_TX);
+
+    if (result === 'DUPLICATE') return result;
+    if (result === 'PAID') await this.gateway.closeIntents(intent.orderId);
+    if (result === 'UNNEEDED') await this.gateway.sendRefunds({ orderId: intent.orderId });
+    const dto = await this.get(intent.orderId);
+    await this.publish(
+      placed ? ORDER_EVENTS.created : result === 'PAID' ? ORDER_EVENTS.paid : ORDER_EVENTS.updated,
+      dto,
+    );
+    return result;
   }
 
   /** A pay-later (dine-in) bill settled at the end; split payments allowed (TC-PAY-02). */
@@ -621,13 +737,24 @@ export class OrdersService {
     const shift = await this.shifts.requireOpen();
     this.checkTenderTotal(input.payments, order.totalPaise - order.paidPaise);
     const at = new Date();
+    // It was waiting for an online payment, and the customer pays at the counter after all
+    const steps =
+      order.status === 'PENDING_PAYMENT'
+        ? paidSteps('POS', true, requestContext.require().userId ?? null)
+        : [];
 
     await this.prisma.transaction(async (tx) => {
       const updated = await tx.order.updateMany({
-        where: { id: order.id, paidPaise: order.paidPaise },
-        data: { paidPaise: order.totalPaise, paymentStatus: 'PAID' },
+        where: { id: order.id, paidPaise: order.paidPaise, status: order.status },
+        data: {
+          paidPaise: order.totalPaise,
+          paymentStatus: 'PAID',
+          paymentDueAt: null,
+          ...(steps.length ? { status: steps.at(-1)!.to, statusChangedAt: at } : {}),
+        },
       });
       if (!updated.count) throw new ConflictException(CHANGED_MEANWHILE);
+      if (steps.length) await this.writeHistory(tx, order.id, steps, at);
       for (const tender of input.payments) {
         await this.recordPayment(tx, order, tender, shift.id, at);
       }
@@ -644,8 +771,9 @@ export class OrdersService {
         tx,
       );
     }, BILLING_TX);
+    await this.gateway.closeIntents(id);
     const dto = await this.get(id);
-    await this.publish(ORDER_EVENTS.paid, dto);
+    await this.publish(steps.length ? ORDER_EVENTS.created : ORDER_EVENTS.paid, dto);
     return dto;
   }
 
@@ -684,6 +812,9 @@ export class OrdersService {
         },
       });
       if (!updated.count) throw new ConflictException(CHANGED_MEANWHILE);
+      if (input.method === 'ONLINE') {
+        await this.gateway.queueRefund(tx, order, amount, input.reason);
+      }
       const note = await this.invoices.creditNote(tx, invoice, amount, input.reason);
       await tx.payment.create({
         data: {
@@ -717,6 +848,7 @@ export class OrdersService {
         tx,
       );
     });
+    if (input.method === 'ONLINE') await this.gateway.sendRefunds({ orderId: id });
     const dto = await this.get(id);
     await this.publish(ORDER_EVENTS.updated, dto);
     return dto;
@@ -860,7 +992,7 @@ export class OrdersService {
   /** Moves the order if it is still in the status we read (another screen may have moved it). */
   private async move(
     tx: TransactionClient,
-    order: { id: string; status: OrderStatus },
+    order: { id: string; status: OrderStatus; paidPaise: number },
     to: OrderStatus,
     userId: string | null,
     reason: string | null = null,
@@ -868,14 +1000,19 @@ export class OrdersService {
   ): Promise<void> {
     const at = new Date();
     const updated = await tx.order.updateMany({
-      where: { id: order.id, status: order.status },
+      where: {
+        id: order.id,
+        status: order.status,
+        // An online payment may arrive at this very moment: cancelling must know about it
+        ...(to === 'CANCELLED' ? { paidPaise: order.paidPaise } : {}),
+      },
       data: { ...data, status: to, statusChangedAt: at },
     });
     if (!updated.count) throw new ConflictException(CHANGED_MEANWHILE);
     await this.writeHistory(tx, order.id, [{ from: order.status, to, userId, reason }], at);
   }
 
-  private async writeHistory(
+  async writeHistory(
     tx: TransactionClient,
     orderId: string,
     steps: HistoryStep[],
@@ -896,7 +1033,7 @@ export class OrdersService {
   }
 
   /** Daily order number per outlet; the counter row stays locked until the order commits. */
-  private async nextOrderNumber(
+  async nextOrderNumber(
     tx: TransactionClient,
     tenantId: string,
     outletId: string,
@@ -938,7 +1075,7 @@ export class OrdersService {
     return outletId;
   }
 
-  private async publish(event: string, order: OrderDto): Promise<void> {
+  async publish(event: string, order: OrderDto): Promise<void> {
     const ticket: OrderTicketDto = {
       id: order.id,
       number: order.number,
@@ -959,22 +1096,23 @@ export class OrdersService {
       syncConflict: order.syncConflict,
     };
     await this.events.publish(rooms.outletOrders(order.outletId), event, ticket);
-    if (event === ORDER_EVENTS.paid || !order.pickupCode) return;
+    await this.notifications.orderChanged(order);
+    if (!order.pickupCode) return;
     const { status, statusChangedAt } = order;
     await this.events.publish(rooms.order(order.id), TRACKER_EVENTS.order, {
       status,
       statusChangedAt,
+      // Settled at the counter: the page takes its "Pay now" away
+      ...(order.balancePaise === 0 ? { canPay: false } : {}),
     });
     // Orders for a table are served there, so they aren't called on the board
-    if (order.tableName === null) {
+    if (
+      event !== ORDER_EVENTS.paid &&
+      order.tableName === null &&
+      order.status !== 'PENDING_PAYMENT'
+    ) {
       const entry: BoardEntryDto = { code: order.pickupCode, status, statusChangedAt };
       await this.events.publish(rooms.outletBoard(order.outletId), TRACKER_EVENTS.board, entry);
     }
   }
-}
-
-/** The IST calendar date of an instant, as a DATE value */
-export function businessDate(at: Date): Date {
-  const { year, month, day } = toIstParts(at);
-  return new Date(Date.UTC(year, month - 1, day));
 }

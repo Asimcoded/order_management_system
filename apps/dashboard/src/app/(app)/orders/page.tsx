@@ -11,6 +11,7 @@ import { Alert, Badge, Card, Input, Select, cn } from '@brewops/ui';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Gate, PageHeader, Spinner } from '@/components/no-access';
+import { NewOnlineOrders } from '@/components/online-orders';
 import { OrderStatusBadge, PaymentBadge } from '@/components/order-badges';
 import { errorMessage } from '@/lib/api';
 import { useLiveOrders } from '@/lib/live-orders';
@@ -49,7 +50,7 @@ function OrdersBoard() {
     keep: (t: OrderTicketDto) => scope !== 'open' || OPEN_ORDER_STATUSES.includes(t.status),
   });
   const total = live.orders
-    .filter((o) => o.status !== 'CANCELLED')
+    .filter((o) => o.status !== 'CANCELLED' && o.status !== 'PENDING_PAYMENT')
     .reduce((s, o) => s + o.totalPaise, 0);
 
   return (
@@ -57,7 +58,12 @@ function OrdersBoard() {
       <PageHeader
         title="Orders"
         description={`${live.orders.length} orders · ${formatINR(total)}`}
-        actions={<LiveDot status={live.status} />}
+        actions={
+          <>
+            <NewOnlineOrders />
+            <LiveDot status={live.status} />
+          </>
+        }
       />
       <div className="mb-4 flex flex-wrap gap-2">
         <Select
@@ -97,7 +103,7 @@ function OrdersBoard() {
             checked={conflicts}
             onChange={(e) => setConflicts(e.target.checked)}
           />
-          Offline bills to check
+          Needs checking
         </label>
       </div>
       {live.error ? (
@@ -127,7 +133,7 @@ function OrdersBoard() {
                     o.status === 'CANCELLED' && 'text-muted-foreground',
                   )}
                 >
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3 whitespace-nowrap">
                     <Link
                       href={`/orders/${o.id}`}
                       className="font-semibold underline-offset-2 hover:underline"
@@ -135,6 +141,11 @@ function OrdersBoard() {
                       #{o.number}
                     </Link>
                     {o.offline && <Badge className="ml-2">Offline</Badge>}
+                    {o.channel !== 'POS' && (
+                      <Badge tone="primary" className="ml-2">
+                        {o.channel === 'TABLE' ? 'Table QR' : 'Website'}
+                      </Badge>
+                    )}
                     {o.syncConflict && (
                       <Badge tone="danger" className="ml-2" title={o.syncConflict}>
                         Check

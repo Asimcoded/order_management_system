@@ -1,6 +1,12 @@
 import { Controller, Get, NotFoundException, Param, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import type { PublicMenuDto } from '@brewops/shared';
+import {
+  openState,
+  type OpeningHours,
+  type PublicMenuDto,
+  type PublicOutletDto,
+  type PublicTableDto,
+} from '@brewops/shared';
 import { z } from 'zod';
 import { requestContext } from '../../common/context/request-context';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
@@ -10,13 +16,6 @@ import { PublicMenuService } from './public-menu.service';
 
 const slugSchema = z.string().regex(/^[a-z0-9-]{1,60}$/);
 const customerChannel = z.enum(['ONLINE', 'TABLE']).default('ONLINE');
-
-export interface PublicOutletDto {
-  name: string;
-  slug: string;
-  city: string;
-  acceptsOnlineOrders: boolean;
-}
 
 /** What the café's website and table QR pages read. The café comes from the hostname. */
 @ApiTags('public')
@@ -31,11 +30,22 @@ export class PublicMenuController {
   @Get('outlets')
   async outlets(): Promise<PublicOutletDto[]> {
     requireCafeHost();
-    return this.prisma.db.outlet.findMany({
+    const outlets = await this.prisma.db.outlet.findMany({
       where: { isActive: true },
       orderBy: { name: 'asc' },
-      select: { name: true, slug: true, city: true, acceptsOnlineOrders: true },
     });
+    const now = new Date();
+    return outlets.map((o) => ({
+      name: o.name,
+      slug: o.slug,
+      city: o.city,
+      address: [o.addressLine1, o.addressLine2, `${o.city} ${o.pincode}`]
+        .filter(Boolean)
+        .join(', '),
+      phone: o.phone,
+      acceptsOnlineOrders: o.acceptsOnlineOrders,
+      ...openState(o.openingHours as OpeningHours, now),
+    }));
   }
 
   @Public()
@@ -53,7 +63,7 @@ export class PublicMenuController {
   @Get('tables/:code')
   async table(
     @Param('code', new ZodValidationPipe(z.string().regex(/^[a-z0-9]{6,16}$/))) code: string,
-  ): Promise<{ table: string; outlet: { name: string; slug: string } }> {
+  ): Promise<PublicTableDto> {
     requireCafeHost();
     const table = await this.prisma.db.diningTable.findFirst({
       where: { code, isActive: true, outlet: { isActive: true } },

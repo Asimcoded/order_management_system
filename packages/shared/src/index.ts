@@ -9,3 +9,4 @@ export * from './menu';
 export * from './billing';
 export * from './orders';
 export * from './tracker';
+export * from './online';

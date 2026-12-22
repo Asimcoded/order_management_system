@@ -37,4 +37,11 @@ export const TENANT_MODELS: ReadonlySet<string> = new Set([
   'Invoice',
   'InvoiceLine',
   'CreditNote',
+  'TenantPaymentConfig',
+  'Customer',
+  'CustomerSession',
+  'PaymentIntent',
+  'GatewayRefund',
+  'WebhookEvent',
+  'Notification',
 ]);

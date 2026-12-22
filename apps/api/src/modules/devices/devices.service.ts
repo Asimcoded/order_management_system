@@ -2,6 +2,7 @@ import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/commo
 import type { PosDeviceDto } from '@brewops/shared';
 import { requestContext } from '../../common/context/request-context';
 import { randomToken, sha256 } from '../../common/security/crypto';
+import { isUniqueViolation } from '../../common/prisma-errors';
 import { AuditService } from '../audit/audit.service';
 import { SessionsService } from '../auth/sessions.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -29,28 +30,38 @@ export class DevicesService {
     });
     if (!outlet) throw new NotFoundException('Outlet not found');
     const token = randomToken();
-    const taken = await this.prisma.db.posDevice.findMany({
-      where: { outletId: outlet.id },
-      select: { code: true },
-    });
-    const code = nextDeviceCode(new Set(taken.map((d) => d.code)));
-    const device = await this.prisma.db.posDevice.create({
-      data: {
-        tenantId: requestContext.require().tenantId!,
-        outletId: outlet.id,
-        name: input.name,
-        code,
-        tokenHash: sha256(token),
-        createdById: requestContext.get()?.userId ?? null,
-      },
-    });
+    const device = await this.createWithFreeCode(outlet.id, input.name, sha256(token));
     await this.audit.record({
       action: 'device.register',
       entity: 'pos_device',
       entityId: device.id,
-      after: { name: device.name, code, outletId: outlet.id },
+      after: { name: device.name, code: device.code, outletId: outlet.id },
     });
     return { device: this.toDto({ ...device, outlet }), token };
+  }
+
+  /** Two registers added at the same moment pick the same code; the second one tries the next. */
+  private async createWithFreeCode(outletId: string, name: string, tokenHash: string) {
+    for (let attempt = 1; ; attempt++) {
+      const taken = await this.prisma.db.posDevice.findMany({
+        where: { outletId },
+        select: { code: true },
+      });
+      try {
+        return await this.prisma.db.posDevice.create({
+          data: {
+            tenantId: requestContext.require().tenantId!,
+            outletId,
+            name,
+            code: nextDeviceCode(new Set(taken.map((d) => d.code))),
+            tokenHash,
+            createdById: requestContext.get()?.userId ?? null,
+          },
+        });
+      } catch (error) {
+        if (!isUniqueViolation(error) || attempt >= 10) throw error;
+      }
+    }
   }
 
   async list(): Promise<PosDeviceDto[]> {

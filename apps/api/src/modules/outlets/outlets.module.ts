@@ -36,6 +36,9 @@ export function slugify(name: string): string {
   );
 }
 
+/** The website shows an outlet at /{slug}, next to these pages */
+const WEBSITE_PAGES = new Set(['account', 'api', 'order', 'track']);
+
 /** Data for a new outlet row (used by the outlets API and by café creation). */
 export async function outletCreateData(
   db: Pick<TransactionClient, 'outlet'>,
@@ -46,7 +49,8 @@ export async function outletCreateData(
   let slug = base;
   for (
     let n = 2;
-    await db.outlet.findFirst({ where: { tenantId, slug }, select: { id: true } });
+    WEBSITE_PAGES.has(slug) ||
+    (await db.outlet.findFirst({ where: { tenantId, slug }, select: { id: true } }));
     n++
   ) {
     slug = `${base}-${n}`;
@@ -170,6 +174,8 @@ function toInput(o: OutletRow): Record<string, unknown> {
     serviceChargeEnabled: o.serviceChargeEnabled,
     serviceChargeBp: o.serviceChargeBp,
     acceptsOnlineOrders: o.acceptsOnlineOrders,
+    acceptsTableOrders: o.acceptsTableOrders,
+    autoAcceptOnline: o.autoAcceptOnline,
     openingHours: o.openingHours ?? {},
   };
 }
@@ -194,6 +200,8 @@ function toDto(o: OutletRow): OutletDto {
     serviceChargeEnabled: o.serviceChargeEnabled,
     serviceChargeBp: o.serviceChargeBp,
     acceptsOnlineOrders: o.acceptsOnlineOrders,
+    acceptsTableOrders: o.acceptsTableOrders,
+    autoAcceptOnline: o.autoAcceptOnline,
     openingHours: (o.openingHours ?? {}) as OutletDto['openingHours'],
     isActive: o.isActive,
   };

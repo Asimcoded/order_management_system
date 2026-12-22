@@ -1,5 +1,10 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
-import type { MenuChannel, PublicMenuDto } from '@brewops/shared';
+import {
+  openState,
+  type MenuChannel,
+  type OpeningHours,
+  type PublicMenuDto,
+} from '@brewops/shared';
 import { requestContext } from '../../common/context/request-context';
 import { ENV, type Env } from '../../config/env';
 import { PrismaService } from '../prisma/prisma.service';
@@ -85,11 +90,19 @@ export class PublicMenuService {
       pricesIncludeTax: boolean;
       fssaiNo: string | null;
       acceptsOnlineOrders: boolean;
+      acceptsTableOrders: boolean;
+      openingHours: unknown;
     },
     channel: MenuChannel,
     at: Date,
   ): Promise<PublicMenuDto> {
-    const snapshot = await this.cache.getOrLoad(tenantId, 'snapshot', () => this.load());
+    const [snapshot, gateway] = await Promise.all([
+      this.cache.getOrLoad(tenantId, 'snapshot', () => this.load()),
+      this.prisma.db.tenantPaymentConfig.findFirst({
+        where: { isActive: true },
+        select: { id: true },
+      }),
+    ]);
     const categories = snapshot.categories
       .map((c) => {
         const categoryOpen = isOpenNow(c, at);
@@ -137,6 +150,9 @@ export class PublicMenuService {
         pricesIncludeTax: outlet.pricesIncludeTax,
         fssaiNo: outlet.fssaiNo,
         acceptsOnlineOrders: outlet.acceptsOnlineOrders,
+        acceptsTableOrders: outlet.acceptsTableOrders,
+        onlinePayments: !!gateway,
+        ...openState(outlet.openingHours as OpeningHours, at),
       },
       channel,
       categories,

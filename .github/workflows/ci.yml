@@ -26,6 +26,9 @@ env:
   S3_SECRET_ACCESS_KEY: brewops-local-secret
   S3_FORCE_PATH_STYLE: 'true'
   S3_AUTO_CREATE_BUCKET: 'true'
+  SMTP_URL: smtp://localhost:1025
+  RAZORPAY_API_URL: http://localhost:4010
+  RAZORPAY_CHECKOUT_URL: http://localhost:4010/checkout.js
   SEED_PLATFORM_ADMIN_EMAIL: admin@brewops.local
   SEED_PLATFORM_ADMIN_PASSWORD: ci-only-password
   SEED_DEMO_CAFE: 'true'
@@ -74,8 +77,8 @@ jobs:
             -c "CREATE ROLE brewops_app LOGIN PASSWORD 'brewops_app' NOSUPERUSER NOBYPASSRLS" \
             -c "CREATE DATABASE brewops_test OWNER brewops"
 
-      - name: Start S3-compatible storage (SeaweedFS, as in docker-compose.yml)
-        run: docker compose up -d --wait s3
+      - name: Start file storage and the mail inbox (as in docker-compose.yml)
+        run: docker compose up -d --wait s3 mailpit
 
       - name: Format check
         run: pnpm format:check

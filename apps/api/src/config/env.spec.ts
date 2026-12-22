@@ -34,6 +34,15 @@ describe('loadEnv (TC-DEP-11)', () => {
     expect(loadEnv({ ...valid, COOKIE_SECURE: 'false' }).COOKIE_SECURE).toBe(false);
   });
 
+  it('never uses the payment simulator in production', () => {
+    const simulated = { ...valid, RAZORPAY_API_URL: 'http://localhost:4010' };
+    expect(loadEnv(simulated).RAZORPAY_API_URL).toBe('http://localhost:4010');
+    expect(() => loadEnv({ ...simulated, NODE_ENV: 'production' })).toThrow(/simulator/);
+    expect(loadEnv({ ...valid, NODE_ENV: 'production' }).RAZORPAY_API_URL).toBe(
+      'https://api.razorpay.com',
+    );
+  });
+
   it('rejects a malformed database URL', () => {
     expect(() => loadEnv({ ...valid, DATABASE_URL: 'mysql://x' })).toThrow(/postgresql/);
   });

@@ -68,6 +68,8 @@ export function outletInput(overrides: Partial<OutletInput> = {}): OutletInput {
     serviceChargeEnabled: false,
     serviceChargeBp: 0,
     acceptsOnlineOrders: false,
+    acceptsTableOrders: false,
+    autoAcceptOnline: false,
     openingHours: {},
     ...overrides,
   };

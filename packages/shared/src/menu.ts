@@ -325,6 +325,8 @@ export type UploadRequestInput = z.infer<typeof uploadRequestSchema>;
 export const attachImageSchema = z.object({ uploadKey: z.string().min(1).max(200) });
 
 /** A line someone wants to order, checked and priced by the API (TC-MENU-02, 05, 06). */
+export const MAX_LINE_QUANTITY = 99;
+
 export const cartLineSchema = z.object({
   menuItemId: z.uuid(),
   variantId: z.uuid().nullable().default(null),
@@ -333,7 +335,7 @@ export const cartLineSchema = z.object({
     .max(30)
     .default([])
     .refine((ids) => new Set(ids).size === ids.length, 'An option is chosen twice'),
-  quantity: z.number().int().min(1).max(99).default(1),
+  quantity: z.number().int().min(1).max(MAX_LINE_QUANTITY).default(1),
 });
 export type CartLineInput = z.infer<typeof cartLineSchema>;
 

@@ -8,7 +8,11 @@ import { configureApp } from './app.setup';
 import { ENV, type Env } from './config/env';
 
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    bufferLogs: true,
+    // Webhook signatures are over the exact bytes received
+    rawBody: true,
+  });
   app.useLogger(app.get(Logger));
   const env = app.get<Env>(ENV);
 

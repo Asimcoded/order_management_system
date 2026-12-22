@@ -100,6 +100,25 @@ export class OrdersController {
     return this.orders.cancel(id, body.reason);
   }
 
+  /** New website and table orders; accepting is the ordinary transition to ACCEPTED. */
+  @RequirePermissions('orders.accept_online')
+  @Post(':id/reject')
+  @HttpCode(200)
+  reject(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(cancelOrderSchema)) body: { reason: string },
+  ): Promise<OrderDto> {
+    return this.orders.reject(id, body.reason);
+  }
+
+  /** Takes the "Check" mark off after a manager looked at it. */
+  @RequirePermissions('orders.refund')
+  @Post(':id/checked')
+  @HttpCode(200)
+  checked(@Param('id', ParseUUIDPipe) id: string): Promise<OrderDto> {
+    return this.orders.clearFlag(id);
+  }
+
   /** Pay a pay-later bill (cash / UPI / card, split allowed). */
   @RequirePermissions('orders.create')
   @Post(':id/settle')

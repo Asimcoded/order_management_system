@@ -1,4 +1,4 @@
-/** Integration tests: real PostgreSQL (TEST_DATABASE_URL) and Redis. Run with --runInBand. */
+/** Integration tests: real PostgreSQL and Redis, a separate database of each per worker. */
 /** @type {import('jest').Config} */
 module.exports = {
   rootDir: '.',
@@ -8,5 +8,6 @@ module.exports = {
   testEnvironment: 'node',
   globalSetup: '<rootDir>/global-setup.js',
   setupFiles: ['<rootDir>/setup-env.js'],
+  maxWorkers: 3,
   testTimeout: 30000,
 };

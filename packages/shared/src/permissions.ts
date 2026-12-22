@@ -47,6 +47,11 @@ export const PERMISSIONS = {
   'orders.view': t('orders', 'View orders', 'See orders for the current outlet'),
   'orders.create': t('orders', 'Create orders', 'Take new orders'),
   'orders.update_status': t('orders', 'Update order status', 'Move orders through their stages'),
+  'orders.accept_online': t(
+    'orders',
+    'Accept online orders',
+    'Accept or reject new website and table orders (rejecting refunds them)',
+  ),
   'orders.cancel': t('orders', 'Cancel orders', 'Cancel an order with a reason'),
   'orders.refund': t('orders', 'Refund orders', 'Issue full or partial refunds'),
   'orders.apply_discount': t('orders', 'Apply discounts', 'Give discounts up to the role limit'),
@@ -130,6 +135,11 @@ export const PERMISSIONS = {
 
   // Settings
   'settings.view': t('settings', 'View settings', 'See café and outlet settings'),
+  'settings.payment_gateway': t(
+    'settings',
+    'Payment gateway',
+    'Connect the café’s Razorpay account and change its keys',
+  ),
   'settings.update': t('settings', 'Edit settings', 'Change GST, hours, receipts and more'),
   'outlets.manage': t('settings', 'Manage outlets', 'Add and edit outlets'),
   'devices.manage': t('settings', 'Manage POS devices', 'Register and remove POS tablets'),
@@ -219,6 +229,7 @@ export const CAFE_ROLE_TEMPLATES: readonly RoleTemplate[] = [
       'orders.view',
       'orders.create',
       'orders.update_status',
+      'orders.accept_online',
       'orders.cancel',
       'orders.refund',
       'orders.apply_discount',
@@ -275,6 +286,7 @@ export const CAFE_ROLE_TEMPLATES: readonly RoleTemplate[] = [
       'pos.close_shift',
       'orders.view',
       'orders.create',
+      'orders.accept_online',
       'orders.apply_discount',
       'payments.collect_cash',
       'payments.collect_online',

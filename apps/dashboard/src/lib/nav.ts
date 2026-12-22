@@ -19,6 +19,11 @@ const CAFE_NAV: NavItem[] = [
   { href: '/roles', label: 'Roles & permissions', permission: 'roles.view' },
   { href: '/settings/outlets', label: 'Outlets & GST', permission: 'settings.view' },
   { href: '/settings/tables', label: 'Tables & QR', permission: 'settings.view' },
+  {
+    href: '/settings/payments',
+    label: 'Online payments',
+    permission: 'settings.payment_gateway',
+  },
   { href: '/settings/devices', label: 'POS devices', permission: 'devices.manage' },
   { href: '/audit', label: 'Audit log', permission: 'audit.view' },
 ];

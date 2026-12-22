@@ -10,6 +10,17 @@ for (const name of ['TEST_DATABASE_URL', 'TEST_MIGRATION_DATABASE_URL', 'REDIS_U
   if (!process.env[name]) throw new Error(`${name} must be set to run integration tests`);
 }
 
+// Suites run side by side: each Jest worker has its own database (made in global-setup.js) and
+// its own Redis database, because every suite starts by emptying both.
+const worker = Number(process.env.JEST_WORKER_ID || 1);
+if (worker > 1) {
+  for (const name of ['TEST_DATABASE_URL', 'TEST_MIGRATION_DATABASE_URL']) {
+    const url = new URL(process.env[name]);
+    url.pathname += `_w${worker}`;
+    process.env[name] = url.toString();
+  }
+}
+
 process.env.NODE_ENV = 'test';
 process.env.LOG_LEVEL = process.env.LOG_LEVEL_TEST || 'silent';
 process.env.BASE_DOMAIN = 'brewops.test';
@@ -30,4 +41,9 @@ process.env.S3_FORCE_PATH_STYLE = 'true';
 process.env.S3_AUTO_CREATE_BUCKET = 'true';
 process.env.MEDIA_PUBLIC_URL = '';
 // Separate Redis database so tests can flush it without touching development data
-process.env.REDIS_URL = process.env.REDIS_URL.replace(/\/\d*$/, '') + '/15';
+process.env.REDIS_URL = process.env.REDIS_URL.replace(/\/\d*$/, '') + `/${16 - worker}`;
+// Online payments: tests start the payment simulator on this port. No SMS provider.
+process.env.RAZORPAY_API_URL = 'http://localhost:4019';
+process.env.SECRETS_ENCRYPTION_KEYS = 'integration-test-secrets-encryption-key-0';
+process.env.MSG91_AUTH_KEY = '';
+process.env.JOB_RETRY_DELAY_MS = '50';

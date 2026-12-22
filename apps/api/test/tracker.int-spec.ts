@@ -194,6 +194,7 @@ describe('Order tracker and pickup (TASKS P4-01…P4-05)', () => {
       status: 'ACCEPTED',
       type: 'DINE_IN',
       itemCount: 2,
+      canPay: false,
       createdAt: expect.any(String),
       statusChangedAt: expect.any(String),
     });

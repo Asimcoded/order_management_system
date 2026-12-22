@@ -18,6 +18,7 @@ packages/
   ui/           Shared React components + Tailwind design tokens
   config/       Shared tsconfig presets
 e2e/            Playwright end-to-end tests
+tools/          Payment simulator for development and tests
 docker/         Local infrastructure init scripts
 docs/           Plan, tasks, test cases
 ```
@@ -49,7 +50,9 @@ pnpm dev
 | API docs (Swagger)        | <http://localhost:4000/api/docs>           |
 | Demo café dashboard       | <http://demo.localhost:3001>               |
 | Platform admin            | <http://admin.localhost:3001>              |
-| Test emails (Mailpit)     | <http://localhost:8025>                    |
+| Demo café’s online menu   | <http://demo.localhost:3000/main>          |
+| Payment simulator         | <http://localhost:4010>                    |
+| Test emails and SMS       | <http://localhost:8025>                    |
 | Demo café through the API | <http://demo.localhost:3001/api/v1/tenant> |
 
 Seeded local accounts are defined in `.env` (`SEED_*`): a platform super admin (sign in at `admin.localhost:3001`) and the owner of the **Demo Café** (sign in at `demo.localhost:3001`), which also gets a small sample menu and tables T1–T6. Invitation and password-reset emails land in Mailpit.
@@ -61,7 +64,8 @@ Seeded local accounts are defined in `.env` (`SEED_*`): a platform super admin (
 | `pnpm dev`                             | Run API, website and dashboard with hot reload                                        |
 | `pnpm lint` / `pnpm typecheck`         | Lint / type-check every package                                                       |
 | `pnpm test`                            | Unit tests (no database needed)                                                       |
-| `pnpm test:integration`                | API tests against a real database (`brewops_test`)                                    |
+| `pnpm test:integration`                | API tests against real databases (`brewops_test`, `_w2`, `_w3`: one per worker)       |
+| `pnpm payments:simulate`               | Stand-in for Razorpay, so online payments work without an account                     |
 | `pnpm build` then `pnpm test:e2e`      | Browser end-to-end tests (Playwright starts the apps)                                 |
 | `pnpm db:migrate`                      | Create/apply a migration after editing `apps/api/prisma/schema.prisma`                |
 | `pnpm db:seed`                         | Sync plans + permission catalog, create platform admin and demo café (safe to repeat) |
@@ -136,6 +140,24 @@ Rules when writing code:
   - **TV board** (`/board`): sign in once on the TV's browser, open _Pickup board (TV)_ and press _Full screen_. It shows codes only.
   - **Handover** (`/pickup`): scan the QR with a USB scanner or the camera, or type the code, check the items, _Hand over_. A code works once; an order that isn't ready needs the "Hand over early" permission.
 - **Shifts** (`/shifts`): expected vs counted cash and totals per payment method for each shift.
+
+## Online ordering and payments
+
+**Try it on your computer** (no Razorpay or SMS account): run `pnpm payments:simulate` next to `pnpm dev`, then open <http://demo.localhost:3000/main>. `pnpm db:seed` connects the demo café to the simulator. "Pay (simulated)" stands for the customer's bank; UPI QRs and payment links are paid on <http://localhost:4010>. SMS codes appear in Mailpit.
+
+- **Pickup** (`/{outlet}` on the café's website): paid online first. An unpaid order stays hidden from the kitchen and is cancelled after 15 minutes.
+- **Table** (`/{outlet}/t/{code}`, from the table's QR): pay now or at the counter.
+- **At the café:** new orders chime on the POS and Orders until someone accepts or rejects them. Rejecting refunds the customer. _Outlets & GST_ switches ordering on, sets the hours and can accept automatically.
+- **At the counter:** _UPI QR_ and _Payment link_ appear in the payment window once Razorpay is connected.
+- **Customers** sign in with an SMS code, or order as a guest. Under _Account_ they reorder, download their data or delete it (bills stay, without their name and number).
+
+**How payments stay right**
+
+- Each café connects its own Razorpay account (_Online payments_). Secrets are encrypted with `SECRETS_ENCRYPTION_KEYS` and never shown again. To rotate, put a new key first, then save each café's settings again.
+- Webhooks, the customer's browser and a job every minute all report payments to one place (`OrdersService.recordOnlinePayment`), which locks the order and counts each payment once.
+- Money that isn't needed (paid twice, or after the order was cancelled) is refunded automatically and the order is marked "Check" for a manager. A different amount is only marked, never accepted.
+- Refunds that Razorpay refuses are tried again for about 20 hours, then the order is marked.
+- Background jobs run on BullMQ inside the API. The database is the record, so emptying Redis loses no work.
 
 ## Notes
 

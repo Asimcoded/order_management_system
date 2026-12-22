@@ -12,6 +12,7 @@ export const ORDER_INCLUDE = {
   payments: { orderBy: { createdAt: 'asc' } },
   history: { orderBy: { createdAt: 'asc' } },
   invoice: { select: { id: true, number: true, status: true } },
+  refunds: { where: { unneeded: false }, orderBy: { createdAt: 'asc' } },
 } satisfies Prisma.OrderInclude;
 export type OrderRow = Prisma.OrderGetPayload<{ include: typeof ORDER_INCLUDE }>;
 
@@ -52,6 +53,8 @@ export function toTicket(o: TicketRow): OrderTicketDto {
     syncConflict: o.syncConflict,
   };
 }
+
+const sum = (rows: { amountPaise: number }[]) => rows.reduce((s, r) => s + r.amountPaise, 0);
 
 export function discountLabel(o: {
   discountType: string | null;
@@ -118,6 +121,11 @@ export function toOrderDto(
     paidPaise: o.paidPaise,
     refundedPaise: o.refundedPaise,
     balancePaise: Math.max(0, o.totalPaise - o.paidPaise),
+    onlineRefundablePaise: Math.min(
+      o.paidPaise - o.refundedPaise,
+      sum(o.payments.filter((p) => p.kind === 'PAYMENT' && p.method === 'ONLINE')) - sum(o.refunds),
+    ),
+    gatewayRefunds: o.refunds.map((r) => ({ amountPaise: r.amountPaise, status: r.status })),
     payments,
     invoice: o.invoice,
     history: o.history.map((h) => ({

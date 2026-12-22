@@ -35,7 +35,12 @@ Each café uses its own account, so customer money goes straight to that café's
 - [ ] UPI and cards enabled on the account
 - [ ] UPI QR codes enabled (for payment at the counter)
 
-The webhook URL and webhook secret come later: we create them together in Phase 5.
+**Connect it to BrewOps** (dashboard → _Online payments_, signed in as the owner):
+
+- [ ] Key ID and Key Secret entered; "Test connection" works
+- [ ] Webhook secret made up in a password manager (12 or more characters) and entered there
+- [ ] Webhook added in the Razorpay dashboard with the address, secret and events that page shows
+- [ ] Payment capture set to automatic in the Razorpay dashboard
 
 ## 3. MSG91 and TRAI DLT (your account, shared by all cafés)
 
@@ -49,6 +54,7 @@ Indian law requires business SMS senders and message texts to be registered on a
 - [ ] OTP template approved, with its Template ID
 - [ ] "Order confirmed" template approved, with its Template ID
 - [ ] "Order ready" template approved, with its Template ID
+- [ ] "Order cancelled" template approved, with its Template ID
 - [ ] MSG91 Auth Key
 - [ ] SMS balance added
 
@@ -57,6 +63,7 @@ Draft texts to submit (`{#var#}` is the part that changes):
 - **OTP:** `{#var#} is your OTP to sign in at {#var#}. Valid for 5 minutes. Do not share it with anyone.`
 - **Order confirmed:** `{#var#}: order {#var#} is confirmed. Track it: {#var#}`
 - **Order ready:** `{#var#}: order {#var#} is ready. Show code {#var#} at the counter.`
+- **Order cancelled:** `{#var#}: order {#var#} was cancelled. {#var#}`
 
 Links may also need approval (whitelisting) on the DLT portal, so settle the domain first.
 
@@ -132,7 +139,7 @@ Links may also need approval (whitelisting) on the DLT portal, so settle the dom
 - [ ] Uptime alerts
 - [ ] GitHub
 
-Passwords for the database and sign-in system are generated on the server during setup; you don't need to collect them. The plan estimates the server at about ₹2,000 a month. Check current prices for the others when signing up.
+Passwords for the database and sign-in system are generated on the server during setup; you don't need to collect them. Keep a copy of the server's `SECRETS_ENCRYPTION_KEYS` in your password manager: without it, the cafés' stored Razorpay secrets can't be read. The plan estimates the server at about ₹2,000 a month. Check current prices for the others when signing up.
 
 ## 6. Hardware for the café
 

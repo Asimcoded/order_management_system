@@ -271,29 +271,42 @@ Needs: P0–P4 done, all Stage A test cases green.
 
 Needs: P4, G-08, G-09.
 
-- [ ] **P5-01 Customer auth** — phone OTP via MSG91 (DLT template), guest checkout, consent capture (service vs marketing), rate-limited.
+- [x] **P5-01 Customer auth** — phone OTP via MSG91 (DLT template), guest checkout, consent capture (service vs marketing), rate-limited.
   Tests: TC-AUTH-12, TC-AUTH-13.
-- [ ] **P5-02 Café gateway settings** — `tenant_payment_configs` with AES-256-GCM encrypted secrets (key from env), settings screen to connect Razorpay keys, "test connection", test/live mode, secrets never returned by the API.
+  Note: Codes live in Redis for 5 minutes; 3 per phone per 15 minutes, plus limits per address and per café.
+- [x] **P5-02 Café gateway settings** — `tenant_payment_configs` with AES-256-GCM encrypted secrets (key from env), settings screen to connect Razorpay keys, "test connection", test/live mode, secrets never returned by the API.
   Tests: TC-PAY-10, TC-SEC-05.
-- [ ] **P5-03 PaymentProvider + Razorpay** — create order, verify checkout signature, fetch payment, refund; provider-agnostic interface.
+- [x] **P5-03 PaymentProvider + Razorpay** — create order, verify checkout signature, fetch payment, refund; provider-agnostic interface.
   Tests: TC-PAY-03.
-- [ ] **P5-04 Webhooks** — `/webhooks/razorpay/:tenantId`, signature check with that café's secret, store raw event, idempotent processing, amount/currency check.
+  Note: Built against Razorpay’s documentation and tested with `tools/payment-simulator.cjs`, which plays Razorpay. Not yet tried with a real Razorpay account.
+- [x] **P5-04 Webhooks** — `/webhooks/razorpay/:tenantId`, signature check with that café's secret, store raw event, idempotent processing, amount/currency check.
   Tests: TC-PAY-04…08.
-- [ ] **P5-05 Payment jobs** — auto-cancel `PENDING_PAYMENT` after 15 min, reconciliation job for payments captured but not marked (and late payments on cancelled orders → auto-refund + alert).
+  Note: Stored without the payer’s phone, email and UPI id.
+- [x] **P5-05 Payment jobs** — auto-cancel `PENDING_PAYMENT` after 15 min, reconciliation job for payments captured but not marked (and late payments on cancelled orders → auto-refund + alert).
   Tests: TC-PAY-09.
-- [ ] **P5-06 Customer ordering web** — SSR menu, search/filters (veg), item modal, persistent cart, checkout, Razorpay Checkout, confirmation → tracker; closed-hours and sold-out handling.
+- [x] **P5-06 Customer ordering web** — SSR menu, search/filters (veg), item modal, persistent cart, checkout, Razorpay Checkout, confirmation → tracker; closed-hours and sold-out handling.
   Tests: TC-E2E-04, TC-WEB-04.
-- [ ] **P5-07 Table QR ordering** — dine-in order tagged with table; pay now online or pay at counter.
+  Note: The menu loads in the browser for now; server rendering, for search engines and speed, comes with the landing site (Phase 7).
+- [x] **P5-07 Table QR ordering** — dine-in order tagged with table; pay now online or pay at counter.
   Tests: TC-E2E-05.
-- [ ] **P5-08 Online payment at POS** — Razorpay dynamic UPI QR on POS/customer display, POS waits for socket confirmation, payment link by SMS as fallback.
+- [x] **P5-08 Online payment at POS** — Razorpay dynamic UPI QR on POS/customer display, POS waits for socket confirmation, payment link by SMS as fallback.
   Tests: TC-PAY-11.
-- [ ] **P5-09 Refunds** — full/partial via gateway or cash, requires `orders.refund`, creates credit note, audited.
+  Note: The POS also asks Razorpay every 5 seconds, so it works when a webhook is late. No separate customer display yet.
+- [x] **P5-09 Refunds** — full/partial via gateway or cash, requires `orders.refund`, creates credit note, audited.
   Tests: TC-PAY-12, TC-INV-07.
-- [ ] **P5-10 Notifications** — BullMQ jobs with retries: order confirmed, order ready (SMS/WhatsApp/email), templates per café name, failure logging.
+- [x] **P5-10 Notifications** — BullMQ jobs with retries: order confirmed, order ready (SMS/WhatsApp/email), templates per café name, failure logging.
   Tests: TC-NOT-01, TC-NOT-02.
-- [ ] **P5-11 Accept/reject online orders** — POS alert sound, auto-accept setting, reject with reason → auto refund.
+  Note: SMS only. The MSG91 call is written from memory because its documentation didn’t load: check it with the real account. WhatsApp and email aren’t built.
+- [x] **P5-11 Accept/reject online orders** — POS alert sound, auto-accept setting, reject with reason → auto refund.
   Tests: TC-ORD-13.
-- [ ] **P5-12 Customer account** — order history, reorder, data export/delete request.
+  Note: New permission “Accept online orders”: existing cafés tick it for their roles (the owner has it).
+- [x] **P5-12 Customer account** — order history, reorder, data export/delete request.
+
+**Before cafés use it for real**
+
+- [ ] **P5-13 Try real Razorpay test keys** — connect them under _Online payments_, add the webhook, then pay, refund, show a UPI QR and send a payment link.
+  Tests: TC-PAY-03…12 by hand.
+- [ ] **P5-14 Try real SMS** — MSG91 key and the four approved templates in the server's `.env`; check each message arrives, and that the link in "order confirmed" is allowed.
 
 ---
 

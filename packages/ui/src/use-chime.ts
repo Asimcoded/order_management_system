@@ -6,7 +6,13 @@ import { useCallback, useRef, useState } from 'react';
  * A two-note chime. Browsers only allow sound after a tap, so it starts off: `toggle` must be
  * called from a click, and `play` does nothing until then.
  */
-export function useChime(): { on: boolean; toggle: () => void; play: () => void } {
+export function useChime(): {
+  on: boolean;
+  toggle: () => void;
+  play: () => void;
+  /** Switches sound on without playing; for the first tap on a screen that should always chime */
+  unlock: () => void;
+} {
   const audio = useRef<AudioContext | null>(null);
   const [on, setOn] = useState(false);
 
@@ -34,5 +40,11 @@ export function useChime(): { on: boolean; toggle: () => void; play: () => void 
     setOn(!on);
   }, [on, play]);
 
-  return { on, toggle, play };
+  const unlock = useCallback(() => {
+    audio.current ??= new AudioContext();
+    void audio.current.resume();
+    setOn(true);
+  }, []);
+
+  return { on, toggle, play, unlock };
 }

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { CAFE, apiCall, ownerToken } from './helpers';
+import { CAFE, apiCall, ownerSignIn, ownerToken } from './helpers';
 
 interface Order {
   id: string;
@@ -17,7 +17,8 @@ test('a customer tracks an order and collects it with the QR', async ({ page, br
   const run = Date.now().toString(36);
   const item = `Cold brew ${run}`;
 
-  // `page` is the counter, signed in as the owner (one sign-in: it is rate limited)
+  // `page` is the counter, signed in as the owner; the TV takes that sign-in over
+  await ownerSignIn(page);
   const token = await ownerToken(page);
   const me = await apiCall<{ outlets: { id: string; name: string }[] }>(
     page,
